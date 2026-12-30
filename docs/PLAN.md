@@ -65,7 +65,7 @@ Goal: a request in Vietnamese or English becomes a validated, saved and displaye
 
 | ID | Task | How you check it | Status |
 |---|---|---|---|
-| T1.1 | Data contracts: trip requirements, sourced fact, source, agent result | Tests accept valid data and reject bad dates, budgets and guest counts | todo |
+| T1.1 | Data contracts: trip requirements, sourced fact, source, agent result | Tests accept valid data and reject bad dates, budgets and guest counts | done |
 | T1.2 | Claude client: timeouts, limited retries, token and cost recording, plus a fake client for tests | A small live call works and shows its cost; tests run without a key | todo |
 | T1.3 | Requirement extraction, including detection of missing information | The Da Lat request gives the expected data in both languages; an incomplete request produces a question | todo |
 | T1.4 | Search tool adapter with timeout, error handling and source tracking | Live search returns sourced results; simulated failures are handled | todo |

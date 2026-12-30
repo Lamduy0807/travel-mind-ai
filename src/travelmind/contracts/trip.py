@@ -1,0 +1,74 @@
+"""What the organizer wants from a trip."""
+
+from datetime import date, timedelta
+from enum import StrEnum
+from typing import Any, Self
+
+from pydantic import Field, ValidationInfo, field_validator, model_validator
+
+from travelmind.contracts.base import Contract, ShortText
+from travelmind.contracts.money import Amount, CurrencyCode, check_minor_units
+
+MAX_DURATION_DAYS = 30
+MAX_GUESTS = 30
+
+
+class AccommodationType(StrEnum):
+    ENTIRE_HOME = "entire_home"
+    PRIVATE_ROOM = "private_room"
+    HOTEL = "hotel"
+    HOSTEL = "hostel"
+
+
+class AccommodationPreference(Contract):
+    type: AccommodationType | None = None
+    minimum_bedrooms: int | None = Field(default=None, ge=1, le=MAX_GUESTS)
+
+
+class BudgetPerPerson(Contract):
+    """Covers the whole trip. Only the maximum is a hard limit; the minimum is a guide."""
+
+    minimum: Amount | None = None
+    maximum: Amount = Field(gt=0)
+    currency: CurrencyCode
+
+    @model_validator(mode="after")
+    def _consistent(self) -> Self:
+        for amount in (self.minimum, self.maximum):
+            if amount is not None:
+                check_minor_units(amount, self.currency)
+        if self.minimum is not None and self.minimum > self.maximum:
+            raise ValueError("budget minimum is greater than the maximum")
+        return self
+
+
+class TripRequirements(Contract):
+    origin: ShortText
+    destination: ShortText
+    start_date: date
+    duration_days: int = Field(ge=1, le=MAX_DURATION_DAYS)
+    guest_count: int = Field(ge=1, le=MAX_GUESTS)
+    budget_per_person: BudgetPerPerson | None = None
+    transport_preference: ShortText | None = None
+    accommodation: AccommodationPreference | None = None
+
+    @field_validator("start_date")
+    @classmethod
+    def _not_in_past(cls, value: date, info: ValidationInfo) -> date:
+        today = (info.context or {}).get("today")
+        if today is not None and value < today:
+            raise ValueError("start date is in the past")
+        return value
+
+    @classmethod
+    def for_new_trip(cls, data: dict[str, Any], *, today: date) -> Self:
+        """Validate user input. Stored trips skip the past-date check, as they do age."""
+        return cls.model_validate(data, context={"today": today})
+
+    @property
+    def end_date(self) -> date:
+        return self.start_date + timedelta(days=self.duration_days - 1)
+
+    @property
+    def nights(self) -> int:
+        return self.duration_days - 1
