@@ -82,7 +82,7 @@ Goal: the complete Da Lat scenario (§6), from request to approved plan.
 
 | ID | Task | How you check it | Status |
 |---|---|---|---|
-| T2.1 | LangGraph workflow around the existing steps, with typed state and checkpoints | Stop it midway; it resumes without repeating finished steps | todo |
+| T2.1 | LangGraph workflow around the existing steps, with typed state and checkpoints | Stop it midway; it resumes without repeating finished steps | done |
 | T2.2 | Budget engine: totals, per-person cost, cost status, violations | Exact results in tests; a missing price stays missing | todo |
 | T2.3 | Maps and weather adapters | Live Da Lat route and forecast; simulated failures handled | todo |
 | T2.4 | Transport Agent, including user-entered prices | Options shown with source or `not_verified` | todo |

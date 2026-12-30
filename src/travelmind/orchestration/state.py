@@ -1,0 +1,18 @@
+"""Workflow state. Plain JSON values only, so that checkpoints stay readable across versions."""
+
+from typing import Any, TypedDict
+
+
+class TravelState(TypedDict, total=False):
+    text: str  # the latest thing the user wrote; emptied once it has been read
+    today: str  # fixed at the start, so a resumed run resolves dates the same way
+    language: str
+
+    draft: dict[str, Any]
+    missing: list[str]
+    invalid: list[str]
+    question: str | None
+    questions_asked: int
+
+    requirements: dict[str, Any]
+    research: dict[str, Any]

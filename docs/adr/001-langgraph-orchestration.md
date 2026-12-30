@@ -25,3 +25,12 @@ Milestone 1 has a single agent and does not use LangGraph; it arrives in T2.1.
 - Flows are predictable and testable.
 - New kinds of request may need new branches.
 - Framework upgrades can break the workflow layer, so versions are locked in `uv.lock`.
+
+## Checkpoints (added in T2.1)
+
+- Saved in PostgreSQL by `langgraph-checkpoint-postgres`, which creates and upgrades its own tables.
+  Alembic ignores them.
+- It uses `psycopg`, which on Windows needs the selector event loop (`travelmind.runtime`).
+- Checkpoints of unfinished runs hold the user's request text until it has been read. Retention and
+  deletion are part of T5.2.
+- A step that fails is not saved as finished, so resuming runs it again.
