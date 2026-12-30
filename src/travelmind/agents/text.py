@@ -43,11 +43,20 @@ def fold(text: str) -> str:
     return " ".join(re.sub(r"[^a-z0-9]+", " ", plain).split())
 
 
-def mentions(text: str, place: str) -> bool:
-    """Whether folded text names the place."""
+def _pattern(place: str) -> str:
     name = fold(place)
     names = next((group for group in ALIASES if name in group), (name,))
-    return any(re.search(rf"\b{re.escape(n)}\b", text) for n in names if n)
+    return rf"\b(?:{'|'.join(re.escape(n) for n in names)})\b"
+
+
+def mentions(text: str, place: str) -> bool:
+    """Whether folded text names the place."""
+    return bool(fold(place)) and bool(re.search(_pattern(place), text))
+
+
+def without_place(text: str, place: str) -> str:
+    """Folded text with the place name taken out."""
+    return " ".join(re.sub(_pattern(place), " ", text).split()) if fold(place) else text
 
 
 def _amount(number: str, unit: str) -> int:
