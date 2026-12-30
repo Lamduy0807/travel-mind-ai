@@ -34,6 +34,7 @@ uv run pytest tests/unit             # unit tests only
 uv run pytest -m live                # live external calls, only on request
 uv add <package>                     # add a dependency (use --dev for tools)
 uv run python scripts/llm_smoke.py   # one live Claude call (costs money)
+uv run python scripts/extract.py "..."  # try requirement extraction (costs money)
 ```
 
 Run the full check before setting a task to `review`.
@@ -76,6 +77,8 @@ Run the full check before setting a task to `review`.
 - Unit-test business logic. Test adapters for success, timeout, server error, incomplete data and invalid values.
 - Routine tests make no live LLM or provider calls; use fakes or recorded responses. Mark live tests so they run only on request.
 - Tests use a fixed clock, never today's date.
+- Keep live-call costs low: run live tests only after a prompt, model or schema change, once, on the
+  default model, and only the affected cases where possible. Ask before repeating runs or comparing models.
 - When a prompt, model or agent changes, run the evaluation set and report quality, cost and latency against the previous result.
 
 ## Definition of done
