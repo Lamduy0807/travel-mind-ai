@@ -45,8 +45,9 @@ def test_reports_each_unmet_expectation() -> None:
     result = evaluate(draft(guest_count=None).model_dump(), guest_count=5, missing=[])
 
     assert not result.passed
-    assert len(result.failures) == 3
-    assert result.failures[-1] == "no trip because of missing=['guest_count'] invalid=[]"
+    assert len(result.failures) == 4
+    assert result.failures[-1].startswith("draft: ")
+    assert result.failures[-2] == "no trip because of missing=['guest_count'] invalid=[]"
 
 
 def test_a_misspelled_expectation_cannot_pass_silently() -> None:

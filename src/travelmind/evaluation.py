@@ -93,6 +93,8 @@ def check_extraction(result: Extraction, expect: dict[str, Any]) -> list[str]:
         failures.append(
             f"no trip because of missing={list(result.missing)} invalid={list(result.invalid)}"
         )
+    if failures:  # what the model read, to tell a reading mistake from a code mistake
+        failures.append(f"draft: {result.draft.model_dump_json(exclude_none=True)}")
     return failures
 
 
