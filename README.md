@@ -8,6 +8,11 @@ Requires Python 3.12+, [uv](https://docs.astral.sh/uv/) and Docker Desktop.
 
 ```powershell
 uv sync                              # create .venv and install dependencies
-Copy-Item .env.example .env          # then add your keys
+Copy-Item .env.example .env          # then set POSTGRES_PASSWORD (skip if .env exists)
+docker compose up -d --wait          # start PostgreSQL + pgvector
+uv run alembic upgrade head          # apply database migrations
 uv run python scripts/check.py       # format, lint, types, tests
 ```
+
+Docker Desktop must be running. `docker compose down` stops the database and keeps the data;
+adding `-v` deletes the data. The password is fixed when the database is first created.

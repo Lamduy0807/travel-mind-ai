@@ -4,7 +4,13 @@ version = "0.1.0"
 description = "Multi-agent travel planner"
 readme = "README.md"
 requires-python = ">=3.12"
-dependencies = []
+dependencies = [
+    "alembic>=1.20.1",
+    "asyncpg>=0.32.0",
+    "pydantic>=2.14.4",
+    "pydantic-settings>=2.16.4",
+    "sqlalchemy[asyncio]>=2.1.10",
+]
 
 [build-system]
 requires = ["hatchling"]
@@ -27,7 +33,8 @@ select = ["E", "F", "I", "UP", "B", "ASYNC", "S", "DTZ", "SIM", "RUF"]
 [tool.mypy]
 python_version = "3.12"
 strict = true
-files = ["src", "tests", "scripts"]
+plugins = ["pydantic.mypy"]
+files = ["src", "tests", "scripts", "migrations"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
