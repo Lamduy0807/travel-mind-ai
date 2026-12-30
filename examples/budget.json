@@ -1,0 +1,18 @@
+{
+  "note": "Made-up round numbers to try the calculator. They are NOT real prices.",
+  "trip": {
+    "origin": "TP.HCM",
+    "destination": "Đà Lạt",
+    "start_date": "2027-01-15",
+    "duration_days": 4,
+    "guest_count": 5,
+    "budget_per_person": { "maximum": 3500000, "currency": "VND" }
+  },
+  "costs": [
+    { "category": "transport", "label": "Bus ticket, each way", "basis": "person", "amount": 300000, "times": 2 },
+    { "category": "accommodation", "label": "Whole house", "basis": "group_per_night", "amount": 2000000 },
+    { "category": "food", "label": "Meals", "basis": "person_per_day", "amount": 250000 },
+    { "category": "local_travel", "label": "Taxi and motorbikes", "basis": "group_per_day", "amount": 500000 },
+    { "category": "activities", "label": "Entrance tickets", "basis": "person" }
+  ]
+}

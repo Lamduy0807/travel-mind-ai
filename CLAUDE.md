@@ -36,6 +36,7 @@ uv run ruff check --fix .            # fix lint issues
 uv run pytest tests/unit             # unit tests only
 uv run pytest -m live                # live external calls, only on request
 uv run python scripts/plan.py --fake "x" --stop-after-extract  # workflow demo, free
+uv run python scripts/budget.py examples/budget.json  # budget calculator, free
 uv run python scripts/evaluate.py    # evaluation set, live (about $0.07); reports in evals/reports/
 uv add <package>                     # add a dependency (use --dev for tools)
 uv run python scripts/llm_smoke.py   # one live Claude call (costs money)
