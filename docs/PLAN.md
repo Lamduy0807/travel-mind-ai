@@ -85,7 +85,7 @@ Goal: the complete Da Lat scenario (§6), from request to approved plan.
 | T2.1 | LangGraph workflow around the existing steps, with typed state and checkpoints | Stop it midway; it resumes without repeating finished steps | done |
 | T2.2 | Budget engine: totals, per-person cost, cost status, violations | Exact results in tests; a missing price stays missing | done |
 | T2.3 | Maps and weather adapters | Live Da Lat route and forecast; simulated failures handled | done |
-| T2.4 | Transport Agent, including user-entered prices | Options shown with source or `not_verified` | todo |
+| T2.4 | Transport Agent, including user-entered prices | Options shown with source or `not_verified` | done |
 | T2.5 | Accommodation Agent, including user-entered listings | Stays with fewer than 3 rooms are rejected | todo |
 | T2.6 | Activity Agent | Activities have a location and source; unknown opening hours are flagged | todo |
 | T2.7 | Run the research agents in parallel; keep partial results if one fails | Disable one agent; the plan still completes with a warning | todo |

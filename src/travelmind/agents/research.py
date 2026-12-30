@@ -7,12 +7,11 @@ labels it, and code rejects anything the quote does not contain.
 import asyncio
 import re
 import time
-import unicodedata
-from dataclasses import dataclass
 from enum import StrEnum
 
 from pydantic import BaseModel
 
+from travelmind.agents.evidence import Evidence, gather_evidence, listing, normalise
 from travelmind.contracts import (
     AgentResult,
     AgentStatus,
@@ -23,7 +22,7 @@ from travelmind.contracts import (
     TripRequirements,
 )
 from travelmind.llm import LLMClient, LLMError
-from travelmind.tools import Finding, SearchError, SearchProvider, SearchResult
+from travelmind.tools import SearchProvider
 
 # Hard limits for one run: two queries of one search each, then one labelling call.
 MAX_SEARCHES_PER_QUERY = 1
@@ -82,23 +81,13 @@ class ResearchData(BaseModel):
     rejected_facts: int
 
 
-@dataclass(frozen=True)
-class _Evidence:
-    finding: Finding
-    source: Source
-
-
-def _normalise(text: str) -> str:
-    return " ".join(unicodedata.normalize("NFC", text).casefold().split())
-
-
-def _is_supported(selection: Selection, evidence: _Evidence) -> bool:
-    quote = _normalise(evidence.finding.quote)
-    subject, passage = _normalise(selection.subject), _normalise(selection.evidence)
+def _is_supported(selection: Selection, evidence: Evidence) -> bool:
+    quote = normalise(evidence.finding.quote)
+    subject, passage = normalise(selection.subject), normalise(selection.evidence)
     if not subject or not passage or passage not in quote:
         return False
     # The page itself must say what the passage is about, in the quote or in its title.
-    if subject not in quote and subject not in _normalise(evidence.source.title):
+    if subject not in quote and subject not in normalise(evidence.source.title):
         return False
     if selection.attribute is Attribute.OPENING_HOURS:
         return bool(re.search(r"\d", passage))
@@ -130,7 +119,9 @@ class ResearchAgent:
 
         try:
             async with asyncio.timeout(TIMEOUT_SECONDS):
-                evidence = await self._gather(queries, warnings)
+                evidence = await gather_evidence(
+                    self._search, queries, warnings, max_searches=MAX_SEARCHES_PER_QUERY
+                )
                 if evidence:
                     facts, sources, rejected = await self._label(evidence)
         except TimeoutError:
@@ -159,45 +150,13 @@ class ResearchAgent:
             execution_time_ms=round((time.perf_counter() - started) * 1000),
         )
 
-    async def _gather(self, queries: tuple[str, ...], warnings: list[str]) -> dict[str, _Evidence]:
-        """Run the searches and give findings and sources ids that are unique across them."""
-        outcomes = await asyncio.gather(
-            *(self._search.search(q, max_searches=MAX_SEARCHES_PER_QUERY) for q in queries),
-            return_exceptions=True,
-        )
-        by_url: dict[str, Source] = {}
-        evidence: dict[str, _Evidence] = {}
-        for outcome in outcomes:
-            if isinstance(outcome, SearchError):
-                warnings.append(f"search failed: {outcome}")
-                continue
-            if isinstance(outcome, BaseException):
-                raise outcome
-            warnings.extend(self._search_warnings(outcome))
-            local = {source.id: source for source in outcome.sources}
-            for finding in outcome.findings:
-                source = local[finding.source_id]
-                shared = by_url.setdefault(
-                    str(source.url), source.model_copy(update={"id": f"s{len(by_url) + 1}"})
-                )
-                evidence[f"f{len(evidence) + 1}"] = _Evidence(finding, shared)
-        return evidence
-
-    @staticmethod
-    def _search_warnings(result: SearchResult) -> list[str]:
-        return [w if w.startswith("search failed") else f"search: {w}" for w in result.warnings]
-
     async def _label(
-        self, evidence: dict[str, _Evidence]
+        self, evidence: dict[str, Evidence]
     ) -> tuple[list[Fact], dict[str, Source], int]:
-        listing = "\n".join(
-            f"[{key}] page: {item.source.title}\nquote: {item.finding.quote}"
-            for key, item in evidence.items()
-        )
         reply = await self._llm.generate(
             purpose="research_facts",
             system=SYSTEM_PROMPT,
-            prompt=f"<findings>\n{listing}\n</findings>",
+            prompt=f"<findings>\n{listing(evidence)}\n</findings>",
             output_type=Selections,
             max_tokens=8000,
             effort="low",
@@ -212,9 +171,9 @@ class ResearchAgent:
                 rejected += 1
                 continue
             key = (
-                _normalise(selection.subject),
+                normalise(selection.subject),
                 selection.attribute,
-                _normalise(selection.evidence),
+                normalise(selection.evidence),
             )
             if key in seen or len(facts) >= MAX_FACTS:
                 continue
