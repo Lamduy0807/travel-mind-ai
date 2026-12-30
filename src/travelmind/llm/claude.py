@@ -1,7 +1,6 @@
 """Claude API implementation of LLMClient."""
 
 import time
-from decimal import Decimal
 from typing import Any
 
 import anthropic
@@ -9,7 +8,7 @@ from pydantic import BaseModel, ValidationError
 
 from travelmind.config import Effort, Settings
 from travelmind.llm.base import LLMError, LLMReply
-from travelmind.llm.pricing import estimate_cost
+from travelmind.llm.pricing import WEB_SEARCH_PRICE, estimate_cost
 from travelmind.llm.usage import CallRecord, UsageLog
 
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
@@ -17,6 +16,8 @@ FALLBACK_BETA = "server-side-fallback-2026-07-01"
 MODELS_WITH_FALLBACK = frozenset({"claude-opus-5-6", "claude-sonnet-5-6", "claude-sonnet-5-5"})
 # One first attempt and one repair.
 MAX_ATTEMPTS = 2
+# A long server-side tool turn can pause and be resumed this many times.
+MAX_CONTINUATIONS = 2
 
 
 class ClaudeClient:
@@ -103,6 +104,48 @@ class ClaudeClient:
 
         raise LLMError(f"no usable answer for {purpose}: {problem}")
 
+    async def web_search(
+        self,
+        *,
+        purpose: str,
+        system: str,
+        prompt: str,
+        max_searches: int,
+        max_tokens: int = 4000,
+    ) -> tuple[list[Any], tuple[CallRecord, ...]]:
+        """Let the model search the web. Returns the reply blocks and the call records."""
+        messages: list[Any] = [{"role": "user", "content": prompt}]
+        content: list[Any] = []
+        calls: list[CallRecord] = []
+        tool = {
+            "type": "web_search_20260318",
+            "name": "web_search",
+            "max_uses": max_searches,
+            "allowed_callers": ["direct"],
+        }
+        for _ in range(1 + MAX_CONTINUATIONS):
+            started = time.perf_counter()
+            try:
+                response = await self._send(
+                    system=system,
+                    messages=messages,
+                    max_tokens=max_tokens,
+                    output_config={"effort": "low"},
+                    tools=[tool],
+                )
+            except anthropic.AnthropicError as error:
+                self._record_failure(purpose, started, type(error).__name__)
+                raise LLMError(_describe(error)) from error
+            stop = str(response.stop_reason)
+            calls.append(self._record(purpose, started, stop, response))
+            content.extend(response.content)
+            if stop == "end_turn":
+                return content, tuple(calls)
+            if stop != "pause_turn":
+                break
+            messages = [*messages, {"role": "assistant", "content": response.content}]
+        raise LLMError(f"web search stopped with {stop}")
+
     async def _request(
         self,
         *,
@@ -112,20 +155,17 @@ class ClaudeClient:
         max_tokens: int,
         effort: Effort,
     ) -> Any:
-        options: dict[str, Any] = {}
-        if self.model in MODELS_WITH_FALLBACK:
-            options = {"betas": [FALLBACK_BETA], "fallbacks": "default"}
-        return await self._sdk.beta.messages.create(
-            model=self.model,
-            max_tokens=max_tokens,
+        return await self._send(
             system=system,
             messages=[{"role": "user", "content": content}],
-            output_config={
-                "effort": effort,
-                "format": {"type": "json_schema", "schema": schema},
-            },
-            **options,
+            max_tokens=max_tokens,
+            output_config={"effort": effort, "format": {"type": "json_schema", "schema": schema}},
         )
+
+    async def _send(self, **request: Any) -> Any:
+        if self.model in MODELS_WITH_FALLBACK:
+            request |= {"betas": [FALLBACK_BETA], "fallbacks": "default"}
+        return await self._sdk.beta.messages.create(model=self.model, **request)
 
     def _record(self, purpose: str, started: float, outcome: str, response: Any) -> CallRecord:
         # With a fallback, each model that ran is listed separately and billed at its own price.
@@ -150,8 +190,10 @@ class ClaudeClient:
                     cache_read_tokens=tokens[3],
                 )
             )
+        server_tools = response.usage.server_tool_use
+        searches = server_tools.web_search_requests if server_tools else 0
         if all(c is not None for c in costs):
-            cost = sum((c for c in costs if c is not None), Decimal(0))
+            cost = sum((c for c in costs if c is not None), searches * WEB_SEARCH_PRICE)
         record = CallRecord(
             purpose=purpose,
             model=response.model,
@@ -162,6 +204,7 @@ class ClaudeClient:
             cache_write_tokens=totals[2],
             cache_read_tokens=totals[3],
             cost_usd=cost,
+            web_searches=searches,
             request_id=getattr(response, "_request_id", None),
         )
         self.usage.add(record)

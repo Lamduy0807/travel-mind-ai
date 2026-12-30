@@ -19,6 +19,7 @@ class CallRecord:
     cache_read_tokens: int = 0
     cost_usd: Decimal | None = None
     request_id: str | None = None
+    web_searches: int = 0
 
 
 @dataclass

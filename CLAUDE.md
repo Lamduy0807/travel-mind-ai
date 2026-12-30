@@ -35,6 +35,7 @@ uv run pytest -m live                # live external calls, only on request
 uv add <package>                     # add a dependency (use --dev for tools)
 uv run python scripts/llm_smoke.py   # one live Claude call (costs money)
 uv run python scripts/extract.py "..."  # try requirement extraction (costs money)
+uv run python scripts/search.py "..."   # one live web search (about $0.01)
 ```
 
 Run the full check before setting a task to `review`.

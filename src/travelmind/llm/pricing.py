@@ -7,6 +7,8 @@ from dataclasses import dataclass
 from decimal import Decimal
 
 MILLION = Decimal(1_000_000)
+# US$10 per 1,000 searches, on top of tokens.
+WEB_SEARCH_PRICE = Decimal("0.01")
 
 
 @dataclass(frozen=True)
