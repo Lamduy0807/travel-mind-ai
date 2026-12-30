@@ -14,5 +14,8 @@ uv run alembic upgrade head          # apply database migrations
 uv run python scripts/check.py       # format, lint, types, tests
 ```
 
+Run the API with `uv run uvicorn travelmind.api.app:app` and open <http://127.0.0.1:8000/docs>.
+It has no login yet, so do not expose it beyond this machine.
+
 Docker Desktop must be running. `docker compose down` stops the database and keeps the data;
 adding `-v` deletes the data. The password is fixed when the database is first created.

@@ -1,0 +1,299 @@
+"""The API. There is no login until T5.1, so it must only listen on this machine.
+
+uv run uvicorn travelmind.api.app:app
+"""
+
+import time
+import uuid
+from collections.abc import AsyncIterator, Sequence
+from contextlib import asynccontextmanager
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal
+from typing import Annotated
+
+import anthropic
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from pydantic import ValidationError
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+from travelmind.agents import ResearchAgent
+from travelmind.api.schemas import (
+    AgentRunOut,
+    CreateTrip,
+    CreateTripReply,
+    Previous,
+    SourceOut,
+    TripOut,
+)
+from travelmind.config import Settings
+from travelmind.contracts import TripRequirements
+from travelmind.db.models import AgentRun, SourceRow, Trip
+from travelmind.extraction import Extraction, extract_requirements
+from travelmind.llm import CallRecord, ClaudeClient, LLMClient, LLMError, UsageLog
+from travelmind.tools import ClaudeWebSearch, SearchProvider
+
+VIETNAM = timezone(timedelta(hours=7))
+# Everything belongs to this user until login exists.
+LOCAL_USER = uuid.UUID("00000000-0000-0000-0000-000000000001")
+
+
+@dataclass
+class Services:
+    """What one request needs to do paid work. `usage` collects what it cost."""
+
+    llm: LLMClient
+    search: SearchProvider
+    usage: UsageLog
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    settings: Settings = app.state.settings or Settings()
+    app.state.settings = settings
+    engine = create_async_engine(settings.database_url(), pool_pre_ping=True)
+    app.state.sessions = async_sessionmaker(engine, expire_on_commit=False)
+    yield
+    await engine.dispose()
+
+
+def get_services(request: Request) -> Services:
+    settings: Settings = request.app.state.settings
+    key = settings.anthropic_api_key
+    usage = UsageLog()
+    client = ClaudeClient(
+        anthropic.AsyncAnthropic(
+            api_key=key.get_secret_value() if key and key.get_secret_value() else None,
+            timeout=settings.llm_timeout_seconds,
+            max_retries=settings.llm_max_retries,
+        ),
+        model=settings.llm_model,
+        effort=settings.llm_effort,
+        usage=usage,
+    )
+    return Services(llm=client, search=ClaudeWebSearch(client), usage=usage)
+
+
+async def get_session(request: Request) -> AsyncIterator[AsyncSession]:
+    async with request.app.state.sessions() as session:
+        yield session
+
+
+def get_user_id() -> uuid.UUID:
+    return LOCAL_USER
+
+
+def get_today() -> date:
+    return datetime.now(VIETNAM).date()
+
+
+Db = Annotated[AsyncSession, Depends(get_session)]
+Paid = Annotated[Services, Depends(get_services)]
+UserId = Annotated[uuid.UUID, Depends(get_user_id)]
+Today = Annotated[date, Depends(get_today)]
+
+
+def _run_row(
+    *,
+    user_id: uuid.UUID,
+    trip_id: uuid.UUID | None,
+    agent_name: str,
+    status: str,
+    duration_ms: int,
+    calls: Sequence[CallRecord],
+    warnings: Sequence[str] = (),
+) -> AgentRun:
+    costs = [call.cost_usd for call in calls]
+    known = [cost for cost in costs if cost is not None]
+    return AgentRun(
+        id=uuid.uuid4(),
+        user_id=user_id,
+        trip_id=trip_id,
+        agent_name=agent_name,
+        status=status,
+        duration_ms=duration_ms,
+        model=calls[-1].model if calls else None,
+        input_tokens=sum(call.input_tokens for call in calls),
+        output_tokens=sum(call.output_tokens for call in calls),
+        web_searches=sum(call.web_searches for call in calls),
+        cost_usd=sum(known, Decimal(0)) if len(known) == len(costs) else None,
+        warnings=list(warnings),
+        facts=[],
+    )
+
+
+async def _own_trip(session: AsyncSession, trip_id: uuid.UUID, user_id: uuid.UUID) -> Trip:
+    trip = await session.get(Trip, trip_id)
+    # Someone else's trip looks the same as no trip.
+    if trip is None or trip.user_id != user_id:
+        raise HTTPException(404, "trip not found")
+    return trip
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    app = FastAPI(title="TravelMind AI", lifespan=lifespan)
+    app.state.settings = settings
+    # Stops other websites from reaching this server by pointing their own name at it.
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])
+
+    @app.post("/api/v1/trips", response_model=CreateTripReply)
+    async def create_trip(
+        body: CreateTrip,
+        response: Response,
+        session: Db,
+        services: Paid,
+        user_id: UserId,
+        today: Today,
+    ) -> CreateTripReply:
+        """Create a trip from free text (costs a little) or from structured requirements."""
+        language = body.language
+        run: AgentRun | None = None
+        if body.requirements is not None:
+            try:
+                requirements = TripRequirements.for_new_trip(
+                    body.requirements.model_dump(), today=today
+                )
+            except ValidationError as error:
+                raise HTTPException(422, [e["msg"] for e in error.errors()]) from error
+        else:
+            assert body.text is not None  # noqa: S101 - guaranteed by CreateTrip
+            previous = None
+            if body.previous is not None:
+                previous = Extraction(
+                    draft=body.previous.draft,
+                    requirements=None,
+                    missing=tuple(body.previous.missing),
+                    invalid=tuple(body.previous.invalid),
+                )
+            started = time.perf_counter()
+            try:
+                result = await extract_requirements(
+                    services.llm, body.text, today=today, previous=previous
+                )
+            except LLMError as error:
+                session.add(
+                    _run_row(
+                        user_id=user_id,
+                        trip_id=None,
+                        agent_name="extract_requirements",
+                        status="failed",
+                        duration_ms=round((time.perf_counter() - started) * 1000),
+                        calls=services.usage.records,
+                        warnings=[str(error)],
+                    )
+                )
+                await session.commit()
+                raise HTTPException(502, str(error)) from error
+            run = _run_row(
+                user_id=user_id,
+                trip_id=None,
+                agent_name="extract_requirements",
+                status="success" if result.requirements else "needs_input",
+                duration_ms=round((time.perf_counter() - started) * 1000),
+                calls=services.usage.records,
+            )
+            if result.requirements is None:
+                session.add(run)
+                await session.commit()
+                return CreateTripReply(
+                    status="needs_input",
+                    question=result.question,
+                    previous=Previous(
+                        draft=result.draft,
+                        missing=list(result.missing),
+                        invalid=list(result.invalid),
+                    ),
+                )
+            requirements = result.requirements
+            language = result.draft.language
+
+        trip = Trip(
+            id=uuid.uuid4(),
+            user_id=user_id,
+            status="draft",
+            language=language,
+            requirements=requirements.model_dump(mode="json"),
+        )
+        session.add(trip)
+        if run is not None:
+            await session.flush()
+            run.trip_id = trip.id
+            session.add(run)
+        await session.commit()
+        await session.refresh(trip)
+        response.status_code = 201
+        return CreateTripReply(status="created", trip=TripOut.model_validate(trip))
+
+    @app.get("/api/v1/trips/{trip_id}", response_model=TripOut)
+    async def get_trip(trip_id: uuid.UUID, session: Db, user_id: UserId) -> Trip:
+        return await _own_trip(session, trip_id, user_id)
+
+    @app.post("/api/v1/trips/{trip_id}/research", response_model=AgentRunOut)
+    async def research_trip(
+        trip_id: uuid.UUID, session: Db, services: Paid, user_id: UserId
+    ) -> AgentRun:
+        """Research the destination. Costs about US$0.03 and takes around 30 seconds."""
+        trip = await _own_trip(session, trip_id, user_id)
+        requirements = TripRequirements.model_validate(trip.requirements)
+        language = trip.language
+        await session.commit()  # do not hold a transaction open while the agent works
+
+        result = await ResearchAgent(services.llm, services.search).run(
+            requirements, language=language
+        )
+        run = _run_row(
+            user_id=user_id,
+            trip_id=trip_id,
+            agent_name=result.agent_name,
+            status=result.status.value,
+            duration_ms=result.execution_time_ms,
+            calls=services.usage.records,
+            warnings=result.warnings,
+        )
+        run.facts = [fact.model_dump(mode="json") for fact in result.facts]
+        session.add(run)
+        await session.flush()
+        session.add_all(
+            SourceRow(
+                trip_id=trip_id,
+                agent_run_id=run.id,
+                key=source.id,
+                type=source.type.value,
+                title=source.title,
+                url=str(source.url) if source.url else None,
+                retrieved_at=source.retrieved_at,
+                published_on=source.published_on,
+                expires_at=source.expires_at,
+            )
+            for source in result.sources
+        )
+        trip = await _own_trip(session, trip_id, user_id)
+        if result.facts:
+            trip.status = "researched"
+        await session.commit()
+        await session.refresh(run)
+        return run
+
+    @app.get("/api/v1/trips/{trip_id}/sources", response_model=list[SourceOut])
+    async def get_sources(trip_id: uuid.UUID, session: Db, user_id: UserId) -> Sequence[SourceRow]:
+        await _own_trip(session, trip_id, user_id)
+        rows = await session.scalars(
+            select(SourceRow)
+            .where(SourceRow.trip_id == trip_id)
+            .order_by(SourceRow.agent_run_id, SourceRow.key)
+        )
+        return rows.all()
+
+    @app.get("/api/v1/agents/runs/{run_id}", response_model=AgentRunOut)
+    async def get_run(run_id: uuid.UUID, session: Db, user_id: UserId) -> AgentRun:
+        run = await session.get(AgentRun, run_id)
+        if run is None or run.user_id != user_id:
+            raise HTTPException(404, "agent run not found")
+        return run
+
+    return app
+
+
+app = create_app()

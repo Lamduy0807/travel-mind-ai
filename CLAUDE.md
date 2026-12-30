@@ -27,6 +27,7 @@ docker compose up -d --wait          # start the database (tests need it)
 uv run alembic upgrade head          # apply migrations
 uv run alembic revision -m "..."     # new migration
 docker compose down                  # stop the database, keeping data
+uv run uvicorn travelmind.api.app:app  # API at http://127.0.0.1:8000/docs (this machine only)
 uv run python scripts/check.py       # all checks: format, lint, types, tests
 uv run ruff format .                 # fix formatting
 uv run ruff check --fix .            # fix lint issues

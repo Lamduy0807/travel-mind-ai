@@ -70,7 +70,7 @@ Goal: a request in Vietnamese or English becomes a validated, saved and displaye
 | T1.3 | Requirement extraction, including detection of missing information | The Da Lat request gives the expected data in both languages; an incomplete request produces a question | done |
 | T1.4 | Search tool adapter with timeout, error handling and source tracking | Live search returns sourced results; simulated failures are handled | done |
 | T1.5 | Research Agent using that single tool, with a limit on calls | Every fact links to a source; unsupported facts are rejected | done |
-| T1.6 | Save trips, sources and agent runs; first API endpoints (§10) | Create and read a trip from the API docs page | todo |
+| T1.6 | Save trips, sources and agent runs; first API endpoints (§10) | Create and read a trip from the API docs page | done |
 | T1.7 | First evaluation set: about 15 cases, with a report command | You run it and see pass rate, cost and latency | todo |
 | T1.8 | Minimal web page: enter a request, see the result and its sources | You try it in the browser | todo |
 
