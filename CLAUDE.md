@@ -19,7 +19,19 @@ The plan, task list and task status are in `docs/PLAN.md`. Read it before starti
 - Frontend: React + TypeScript
 - Tooling: `uv`, Ruff, a type checker, pytest, Docker Compose
 
-Not set up yet. Add the exact setup, run, test and lint commands here in T0.2, once they have been run successfully.
+## Commands
+
+```powershell
+uv sync                              # install dependencies
+uv run python scripts/check.py       # all checks: format, lint, types, tests
+uv run ruff format .                 # fix formatting
+uv run ruff check --fix .            # fix lint issues
+uv run pytest tests/unit             # unit tests only
+uv run pytest -m live                # live external calls, only on request
+uv add <package>                     # add a dependency (use --dev for tools)
+```
+
+Run the full check before setting a task to `review`.
 
 ## Architecture rules
 
