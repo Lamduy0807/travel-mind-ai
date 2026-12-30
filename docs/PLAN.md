@@ -57,7 +57,7 @@ Also to keep in mind:
 | T0.1 | Install tools: Python 3.12+, `uv`, Docker Desktop (you may need admin rights and a restart) | Version commands work; a test container runs | done |
 | T0.2 | Create the repository: git, folder layout, `CLAUDE.md`, `.env.example`, Ruff, type checker, pytest | One command runs all checks and passes | done |
 | T0.3 | Start PostgreSQL + pgvector with Docker Compose; add database migrations | Database starts, a migration applies, the vector extension is active | done |
-| T0.4 | Short PRD, user journey, risk register, and ADR-001 to ADR-003 | You read them and agree with scope and choices | todo |
+| T0.4 | Short PRD, user journey, risk register, and ADR-001 to ADR-003 | You read them and agree with scope and choices | done |
 
 ### Milestone 1: One agent, end to end
 
