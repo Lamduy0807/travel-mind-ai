@@ -22,3 +22,6 @@ node_modules/
 # Local
 .claude/settings.local.json
 *.log
+
+# Cached provider responses
+.cache/

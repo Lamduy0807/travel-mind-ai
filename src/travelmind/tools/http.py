@@ -1,0 +1,106 @@
+"""Polite JSON GET for free public services: timeout, one retry, rate limit and a file cache."""
+
+import asyncio
+import hashlib
+import json
+import time
+from collections.abc import Awaitable, Callable, Mapping
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import httpx2
+
+# Identifies the app, as the OpenStreetMap usage policy requires. No personal details.
+USER_AGENT = "TravelMindAI-learning/0.1"
+TIMEOUT_SECONDS = 15
+ATTEMPTS = 2
+MIN_SECONDS_BETWEEN_REQUESTS = 1.1  # per host; the public map servers allow one per second
+
+
+class ProviderError(Exception):
+    """An external service failed or returned something unusable."""
+
+
+class JsonClient:
+    def __init__(
+        self,
+        *,
+        cache_dir: Path | None,
+        transport: httpx2.AsyncBaseTransport | None = None,
+        clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+    ) -> None:
+        self._cache_dir = cache_dir
+        self._transport = transport
+        self.clock = clock
+        self._sleep = sleep
+        self._last_request: dict[str, float] = {}
+        self._locks: dict[str, asyncio.Lock] = {}
+
+    async def get(
+        self, url: str, params: Mapping[str, str], *, max_age: timedelta
+    ) -> tuple[Any, datetime]:
+        """Returns the data and when it was really retrieved, which may be in the past."""
+        key = hashlib.sha256(json.dumps([url, sorted(params.items())]).encode()).hexdigest()
+        path = self._cache_dir / f"{key}.json" if self._cache_dir else None
+        cached = self._read(path, max_age)
+        if cached is not None:
+            return cached
+        data = await self._fetch(url, params)
+        now = self.clock()
+        if path is not None:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(
+                json.dumps({"retrieved_at": now.isoformat(), "data": data}), encoding="utf-8"
+            )
+        return data, now
+
+    def _read(self, path: Path | None, max_age: timedelta) -> tuple[Any, datetime] | None:
+        if path is None or not path.exists():
+            return None
+        try:
+            entry = json.loads(path.read_text(encoding="utf-8"))
+            retrieved = datetime.fromisoformat(entry["retrieved_at"])
+            return (entry["data"], retrieved) if self.clock() - retrieved <= max_age else None
+        except (ValueError, KeyError, TypeError):
+            return None  # a damaged cache file is simply fetched again
+
+    async def _fetch(self, url: str, params: Mapping[str, str]) -> Any:
+        host = httpx2.URL(url).host
+        problem = ""
+        async with httpx2.AsyncClient(
+            transport=self._transport,
+            timeout=TIMEOUT_SECONDS,
+            headers={"User-Agent": USER_AGENT},
+        ) as client:
+            for _ in range(ATTEMPTS):
+                await self._wait_for_turn(host)
+                try:
+                    response = await client.get(url, params=dict(params))
+                except httpx2.TimeoutException:
+                    problem = "timed out"
+                    continue
+                except httpx2.HTTPError:
+                    problem = "could not be reached"
+                    continue
+                if response.status_code >= 500:
+                    problem = f"returned HTTP {response.status_code}"
+                    continue
+                # A 4xx will not improve by asking again. OSRM uses 400 for "no route".
+                if response.status_code not in (200, 400):
+                    raise ProviderError(f"{host} returned HTTP {response.status_code}")
+                try:
+                    return response.json()
+                except ValueError:
+                    raise ProviderError(f"{host} returned something that is not JSON") from None
+        raise ProviderError(f"{host} {problem}")
+
+    async def _wait_for_turn(self, host: str) -> None:
+        async with self._locks.setdefault(host, asyncio.Lock()):
+            last = self._last_request.get(host)
+            if last is not None:
+                wait = MIN_SECONDS_BETWEEN_REQUESTS - (time.monotonic() - last)
+                if wait > 0:
+                    await self._sleep(wait)
+            self._last_request[host] = time.monotonic()
