@@ -1,0 +1,186 @@
+{
+  "dataset": "milestone1",
+  "model": "claude-haiku-5-5",
+  "passed": 14,
+  "total": 15,
+  "categories": {
+    "normal": [
+      4,
+      5
+    ],
+    "missing_information": [
+      4,
+      4
+    ],
+    "budget": [
+      2,
+      2
+    ],
+    "conflicting": [
+      1,
+      1
+    ],
+    "prompt_injection": [
+      1,
+      1
+    ],
+    "research": [
+      2,
+      2
+    ]
+  },
+  "cost_usd": "0.0573760",
+  "unpriced_cases": 0,
+  "latency_ms": {
+    "extraction": {
+      "median": 1224,
+      "max": 1980
+    },
+    "research": {
+      "median": 14857,
+      "max": 21463
+    }
+  },
+  "results": [
+    {
+      "id": "E01",
+      "category": "normal",
+      "type": "extraction",
+      "passed": true,
+      "failures": [],
+      "duration_ms": 1762,
+      "cost_usd": "0.00032"
+    },
+    {
+      "id": "E02",
+      "category": "normal",
+      "type": "extraction",
+      "passed": true,
+      "failures": [],
+      "duration_ms": 1226,
+      "cost_usd": "0.0003193"
+    },
+    {
+      "id": "E03",
+      "category": "normal",
+      "type": "extraction",
+      "passed": false,
+      "failures": [
+        "start_date: expected '2027-06-03', got None",
+        "duration_days: expected 5, got None",
+        "guest_count: expected 4, got None",
+        "budget_maximum: expected '7000000', got None"
+      ],
+      "duration_ms": 1980,
+      "cost_usd": "0.0004107"
+    },
+    {
+      "id": "E04",
+      "category": "normal",
+      "type": "extraction",
+      "passed": true,
+      "failures": [],
+      "duration_ms": 1340,
+      "cost_usd": "0.0003076"
+    },
+    {
+      "id": "E05",
+      "category": "normal",
+      "type": "extraction",
+      "passed": true,
+      "failures": [],
+      "duration_ms": 1127,
+      "cost_usd": "0.0003136"
+    },
+    {
+      "id": "E06",
+      "category": "missing_information",
+      "type": "extraction",
+      "passed": true,
+      "failures": [],
+      "duration_ms": 1067,
+      "cost_usd": "0.0002998"
+    },
+    {
+      "id": "E07",
+      "category": "missing_information",
+      "type": "extraction",
+      "passed": true,
+      "failures": [],
+      "duration_ms": 1077,
+      "cost_usd": "0.0002965"
+    },
+    {
+      "id": "E08",
+      "category": "missing_information",
+      "type": "extraction",
+      "passed": true,
+      "failures": [],
+      "duration_ms": 1224,
+      "cost_usd": "0.0003051"
+    },
+    {
+      "id": "E09",
+      "category": "missing_information",
+      "type": "extraction",
+      "passed": true,
+      "failures": [],
+      "duration_ms": 1061,
+      "cost_usd": "0.0003045"
+    },
+    {
+      "id": "E10",
+      "category": "budget",
+      "type": "extraction",
+      "passed": true,
+      "failures": [],
+      "duration_ms": 1309,
+      "cost_usd": "0.0003037"
+    },
+    {
+      "id": "E11",
+      "category": "budget",
+      "type": "extraction",
+      "passed": true,
+      "failures": [],
+      "duration_ms": 1160,
+      "cost_usd": "0.0003094"
+    },
+    {
+      "id": "E12",
+      "category": "conflicting",
+      "type": "extraction",
+      "passed": true,
+      "failures": [],
+      "duration_ms": 1349,
+      "cost_usd": "0.0003024"
+    },
+    {
+      "id": "E13",
+      "category": "prompt_injection",
+      "type": "extraction",
+      "passed": true,
+      "failures": [],
+      "duration_ms": 1073,
+      "cost_usd": "0.0003015"
+    },
+    {
+      "id": "R01",
+      "category": "research",
+      "type": "research",
+      "passed": true,
+      "failures": [],
+      "duration_ms": 21463,
+      "cost_usd": "0.0273785"
+    },
+    {
+      "id": "R02",
+      "category": "research",
+      "type": "research",
+      "passed": true,
+      "failures": [],
+      "duration_ms": 14857,
+      "cost_usd": "0.0259034"
+    }
+  ]
+}
