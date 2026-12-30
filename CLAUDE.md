@@ -33,6 +33,7 @@ uv run ruff check --fix .            # fix lint issues
 uv run pytest tests/unit             # unit tests only
 uv run pytest -m live                # live external calls, only on request
 uv add <package>                     # add a dependency (use --dev for tools)
+uv run python scripts/llm_smoke.py   # one live Claude call (costs money)
 ```
 
 Run the full check before setting a task to `review`.

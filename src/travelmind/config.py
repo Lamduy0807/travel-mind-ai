@@ -1,8 +1,12 @@
 """Application settings, read from the environment and the local .env file."""
 
-from pydantic import SecretStr
+from typing import Literal
+
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import URL
+
+Effort = Literal["low", "medium", "high", "xhigh", "max"]
 
 
 class Settings(BaseSettings):
@@ -14,6 +18,12 @@ class Settings(BaseSettings):
     postgres_user: str = "travelmind"
     postgres_password: SecretStr
     postgres_db: str = "travelmind"
+
+    anthropic_api_key: SecretStr | None = None
+    llm_model: str = "claude-haiku-5-5"
+    llm_effort: Effort = "medium"
+    llm_timeout_seconds: float = Field(default=90, gt=0, le=600)
+    llm_max_retries: int = Field(default=2, ge=0, le=5)
 
     def database_url(self) -> URL:
         return URL.create(

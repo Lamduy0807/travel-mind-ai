@@ -18,10 +18,16 @@ Agents need reliable structured output, tool use and good Vietnamese and English
 
 Use the Claude API directly, through one client module in our code. Agents call that module, never the SDK.
 
-The model for each agent is chosen in T1.2 and revisited in T4.6, using measured quality, cost and latency.
+The default model is `claude-haiku-5-5` (chosen by the project owner for cost), set with `LLM_MODEL`. The model for each agent is revisited once
+the evaluation set can measure quality (T1.7, T4.6), alongside cost and latency.
+
+When an Opus or Sonnet model declines a request for safety reasons, the API may retry it on another Claude model
+(server-side fallback). Cost records use the price of whichever model ran. The default, Haiku, has no
+such fallback: a refused request is reported as an error.
 
 ## Consequences
 
 - A provider change means rewriting the client and re-running the evaluation set; prompts may also need changes.
 - Trip details are sent to an external service. Testers must be told.
+- If `LLM_MODEL` is set to `claude-opus-5-6`, Anthropic requires 30-day data retention.
 - Anthropic does not offer an embedding model, so retrieval needs a second provider or a local model (T3.1).
