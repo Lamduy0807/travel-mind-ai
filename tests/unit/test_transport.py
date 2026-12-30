@@ -7,13 +7,8 @@ from typing import Any
 
 import pytest
 
-from travelmind.agents.transport import (
-    Mode,
-    TransportAgent,
-    TransportData,
-    UserFare,
-    read_prices,
-)
+from travelmind.agents.text import read_prices
+from travelmind.agents.transport import Mode, TransportAgent, TransportData, UserFare
 from travelmind.contracts import (
     AgentResult,
     AgentStatus,
@@ -122,7 +117,7 @@ def run(
     ],
 )
 def test_reads_vnd_prices(passage: str, expected: tuple[int, int] | None) -> None:
-    assert read_prices(passage) == expected
+    assert read_prices(passage, minimum=10_000, maximum=20_000_000) == expected
 
 
 def test_a_quoted_fare_is_an_estimate_with_its_source() -> None:
