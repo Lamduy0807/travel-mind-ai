@@ -137,6 +137,16 @@ def test_tool_error_gives_a_warning_not_invented_results() -> None:
     assert result.warnings == ("search failed: unavailable", "no sourced information was found")
 
 
+def test_hitting_our_own_search_limit_is_not_a_failure() -> None:
+    error = {"type": "web_search_tool_result_error", "error_code": "max_uses_exceeded"}
+    block = {"type": "web_search_tool_result", "tool_use_id": "t2", "content": error}
+
+    result = search(Server(response(results(URL), text("A.", citation()), block)))
+
+    assert len(result.findings) == 1
+    assert result.warnings == ()
+
+
 def test_continues_a_paused_turn_and_adds_up_cost() -> None:
     server = Server(response(results(URL), stop="pause_turn"), response(text("A.", citation())))
 

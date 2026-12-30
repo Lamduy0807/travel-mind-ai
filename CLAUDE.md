@@ -36,6 +36,7 @@ uv add <package>                     # add a dependency (use --dev for tools)
 uv run python scripts/llm_smoke.py   # one live Claude call (costs money)
 uv run python scripts/extract.py "..."  # try requirement extraction (costs money)
 uv run python scripts/search.py "..."   # one live web search (about $0.01)
+uv run python scripts/research.py "Đà Lạt"  # one live research run (about $0.03)
 ```
 
 Run the full check before setting a task to `review`.

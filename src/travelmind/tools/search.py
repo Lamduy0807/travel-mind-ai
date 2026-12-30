@@ -100,7 +100,8 @@ def _read(
             continue
         if isinstance(block.content, list):
             page_ages |= {r.url: r.page_age for r in block.content if r.page_age}
-        else:
+        elif block.content.error_code != "max_uses_exceeded":
+            # max_uses_exceeded only means our own search limit did its job.
             warnings.append(f"search failed: {block.content.error_code}")
 
     sources: dict[str, Source] = {}
