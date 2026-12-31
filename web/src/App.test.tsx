@@ -147,11 +147,15 @@ const planOf = (status: string, plan: unknown = null, error: string | null = nul
 });
 
 /** Answers each request by method and path; the last reply for a route is repeated. */
-function serve(routes: Record<string, [number, unknown][]>) {
+function serve(given: Record<string, [number, unknown][]>) {
+  const routes = { "GET /api/v1/auth/me": [[200, { email: "an@example.com" }]], ...given } as Record<
+    string,
+    [number, unknown][]
+  >;
   const fetch = vi.fn(async (url: string, options?: RequestInit) => {
     const replies = routes[`${options?.method ?? "GET"} ${url.replace("/api/v1/plans", "")}`];
     const [status, body] = replies!.length > 1 ? replies!.shift()! : replies![0]!;
-    return new Response(JSON.stringify(body), { status });
+    return new Response(status === 204 ? null : JSON.stringify(body), { status });
   });
   vi.stubGlobal("fetch", fetch);
   return fetch;
@@ -161,6 +165,16 @@ const sent = (fetch: ReturnType<typeof serve>, path: string) => {
   const call = fetch.mock.calls.find(([url, options]) => options?.method === "POST" && url === path);
   return JSON.parse(String(call![1]!.body));
 };
+
+/** Opens the page and waits until it knows who is signed in. */
+async function open() {
+  render(<App />);
+  await screen.findByRole("button", { name: "Đăng xuất" });
+}
+
+/** The requests other than the one that asks who is signed in. */
+const asked = (fetch: ReturnType<typeof serve>) =>
+  fetch.mock.calls.filter(([url]) => !url.startsWith("/api/v1/auth/"));
 
 const type = (label: string | RegExp, value: string) =>
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
@@ -189,7 +203,7 @@ test("asks the follow-up question, shows progress, then the plan with its source
     "POST /abc/answer": [[202, planOf("queued")]],
     "GET /abc/versions": [[200, [{ version: 1, status: "draft", change: null }]]],
   });
-  render(<App />);
+  await open();
 
   type("Mô tả chuyến đi của bạn", "Đi Đà Lạt");
   press("Lập kế hoạch");
@@ -236,7 +250,7 @@ test("sends a change, and rejects only after a second press", async () => {
     "GET /abc/versions": [[200, []]],
     "POST /abc/decision": [[409, { detail: "the plan is no longer waiting_approval" }]],
   });
-  render(<App />);
+  await open();
 
   fireEvent.click(await screen.findByRole("checkbox", { name: "Lake A" }));
   press("Yêu cầu thay đổi");
@@ -255,12 +269,12 @@ test("sends a change, and rejects only after a second press", async () => {
 
 test("checks the form before sending structured requirements", async () => {
   const fetch = serve({ "POST ": [[429, { detail: "at most 3 plans" }]] });
-  render(<App />);
+  await open();
   press("Điền biểu mẫu");
 
   press("Lập kế hoạch");
   expect(screen.getAllByText("Vui lòng điền mục này")).toHaveLength(5);
-  expect(fetch).not.toHaveBeenCalled();
+  expect(asked(fetch)).toHaveLength(0);
 
   type("Nơi đi", "TP.HCM");
   type("Nơi đến", "Đà Lạt");
@@ -295,7 +309,7 @@ test("offers a retry when a plan failed", async () => {
     "GET /abc": [[200, planOf("failed", null, "it kept stopping before finishing")]],
     "POST /abc/retry": [[202, planOf("queued")]],
   });
-  render(<App />);
+  await open();
 
   await screen.findByText("tiến trình liên tục dừng trước khi xong");
   press("Thử lại");
@@ -305,23 +319,73 @@ test("offers a retry when a plan failed", async () => {
   );
 });
 
-test("picking a destination fills in the search box and sends nothing", () => {
+test("picking a destination fills in the search box and sends nothing", async () => {
   const fetch = serve({});
-  render(<App />);
+  await open();
 
   fireEvent.click(screen.getByRole("button", { name: /Hội An/ }));
 
   const box = screen.getByLabelText("Mô tả chuyến đi của bạn");
   expect((box as HTMLInputElement).value).toBe("Tôi muốn đi Hội An, ");
   expect(document.activeElement).toBe(box);
-  expect(fetch).not.toHaveBeenCalled();
+  expect(asked(fetch)).toHaveLength(0);
 });
 
-test("switches the interface to English", () => {
-  render(<App />);
+test("switches the interface to English", async () => {
+  serve({});
+  await open();
 
   fireEvent.click(screen.getAllByRole("button", { name: "English" })[0]!);
 
   expect(screen.getByText("Describe your trip")).toBeTruthy();
   expect(document.documentElement.lang).toBe("en");
+});
+
+test("asks to sign in first, then opens the plan in the address", async () => {
+  window.history.replaceState(null, "", "#plan=abc");
+  const fetch = serve({
+    "GET /api/v1/auth/me": [[401, { detail: "sign in first" }]],
+    "POST /api/v1/auth/login": [
+      [401, { detail: "wrong email or password" }],
+      [200, { email: "an@example.com" }],
+    ],
+    "GET /abc": [[200, planOf("failed", null, "it kept stopping before finishing")]],
+  });
+  render(<App />);
+
+  await screen.findByRole("heading", { name: "Đăng nhập" });
+  expect(asked(fetch)).toHaveLength(0);
+
+  type("Email", "an@example.com");
+  type("Mật khẩu", "wrong");
+  press("Đăng nhập");
+  expect((await screen.findByRole("alert")).textContent).toContain("sai email hoặc mật khẩu");
+
+  type("Mật khẩu", "a long made-up password");
+  press("Đăng nhập");
+  await screen.findByText("tiến trình liên tục dừng trước khi xong");
+});
+
+test("signs out to the sign-in page and forgets the plan", async () => {
+  window.history.replaceState(null, "", "#plan=abc");
+  serve({
+    "GET /abc": [[200, planOf("failed", null, "it kept stopping before finishing")]],
+    "POST /api/v1/auth/logout": [[204, null]],
+  });
+  await open();
+
+  press("Đăng xuất");
+
+  await screen.findByRole("heading", { name: "Đăng nhập" });
+  expect(window.location.hash).toBe("");
+  expect(screen.queryByText("tiến trình liên tục dừng trước khi xong")).toBeNull();
+});
+
+test("goes back to signing in when the session has ended", async () => {
+  window.history.replaceState(null, "", "#plan=abc");
+  serve({ "GET /abc": [[401, { detail: "sign in first" }]] });
+  render(<App />);
+
+  await screen.findByRole("heading", { name: "Đăng nhập" });
+  expect(window.location.hash).toBe("#plan=abc"); // signing in again brings the plan back
 });

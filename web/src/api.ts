@@ -177,8 +177,9 @@ export class ApiError extends Error {
   }
 }
 
-async function call<T>(path: string, body?: unknown): Promise<T> {
-  const response = await fetch(`/api/v1/plans${path}`, {
+async function request(path: string, body?: unknown): Promise<Response> {
+  // The session cookie goes along by itself, because the page and the API share an address.
+  const response = await fetch(`/api/v1${path}`, {
     method: body === undefined ? "GET" : "POST",
     headers: body === undefined ? undefined : { "content-type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -194,8 +195,21 @@ async function call<T>(path: string, body?: unknown): Promise<T> {
       response.status,
     );
   }
-  return response.json() as Promise<T>;
+  return response;
 }
+
+async function call<T>(path: string, body?: unknown): Promise<T> {
+  return (await request(`/plans${path}`, body)).json() as Promise<T>;
+}
+
+export interface Me {
+  email: string;
+}
+
+export const getMe = async () => (await request("/auth/me")).json() as Promise<Me>;
+export const signIn = async (email: string, password: string) =>
+  (await request("/auth/login", { email, password })).json() as Promise<Me>;
+export const signOut = async () => void (await request("/auth/logout", {}));
 
 const id = (runId: string) => `/${encodeURIComponent(runId)}`;
 
@@ -223,5 +237,9 @@ export function watchPlan(runId: string, onStep: (step: Step) => void, onEnd: ()
     onEnd();
   });
   // Dropped connections are retried by the browser, which resumes from the last step it got.
+  // A refusal, such as an ended session, closes the stream for good: then ask what happened.
+  stream.addEventListener("error", () => {
+    if (stream.readyState === EventSource.CLOSED) onEnd();
+  });
   return () => stream.close();
 }

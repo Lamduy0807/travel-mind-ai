@@ -1,4 +1,4 @@
-"""The API. There is no login until T5.1, so it must only listen on this machine.
+"""The API. Everything except signing in needs a signed-in user.
 
 uv run uvicorn travelmind.api.app:app
 """
@@ -14,13 +14,15 @@ from typing import Annotated
 
 import anthropic
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from starlette.middleware.base import RequestResponseEndpoint
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from travelmind.agents import ResearchAgent
-from travelmind.api import plans
+from travelmind.api import auth, plans
 from travelmind.api.dependencies import get_today, get_user_id
 from travelmind.api.schemas import (
     AgentRunOut,
@@ -35,6 +37,7 @@ from travelmind.contracts import TripRequirements
 from travelmind.db.itineraries import ItineraryStore
 from travelmind.db.jobs import JobStore
 from travelmind.db.models import AgentRun, SourceRow, Trip
+from travelmind.db.users import UserStore
 from travelmind.extraction import Extraction, extract_requirements
 from travelmind.jobs.queue import TaskiqQueue, create_broker
 from travelmind.llm import CallRecord, ClaudeClient, LLMClient, LLMError, UsageLog
@@ -57,6 +60,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     engine = create_async_engine(settings.database_url(), pool_pre_ping=True)
     app.state.sessions = async_sessionmaker(engine, expire_on_commit=False)
     app.state.jobs = JobStore(engine)
+    app.state.users = UserStore(engine)
     app.state.itineraries = ItineraryStore(settings.database_url())
     broker = create_broker(settings.redis_url)  # connects only when a job is sent
     app.state.queue = TaskiqQueue(broker)
@@ -136,6 +140,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.settings = settings
     # Stops other websites from reaching this server by pointing their own name at it.
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])
+    app.state.throttle = auth.LoginThrottle()
+
+    @app.middleware("http")
+    async def refuse_other_sites(request: Request, call_next: RequestResponseEndpoint) -> Response:
+        # Browsers say where a request came from. Only this app's own pages may change anything.
+        source = request.headers.get("sec-fetch-site")
+        changes = request.method not in ("GET", "HEAD", "OPTIONS")
+        if changes and source in ("cross-site", "same-site"):
+            return JSONResponse({"detail": "request from another site"}, status_code=403)
+        return await call_next(request)
 
     @app.post("/api/v1/trips", response_model=CreateTripReply)
     async def create_trip(
@@ -292,6 +306,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(404, "agent run not found")
         return run
 
+    app.include_router(auth.router)
     app.include_router(plans.router)
     return app
 

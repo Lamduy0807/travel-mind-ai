@@ -14,7 +14,7 @@ from tests.unit.test_extraction import draft
 from tests.unit.test_research_agent import FakeSearch, found, pick
 from travelmind.api.app import Services, create_app, get_services
 from travelmind.api.dependencies import get_today, get_user_id
-from travelmind.config import Settings
+from travelmind.config import LOCAL_USER, Settings
 from travelmind.llm import FakeLLMClient, LLMError, UsageLog
 from travelmind.tools import SearchError
 
@@ -60,6 +60,7 @@ def api(empty_database: URL) -> Iterator[Api]:
     settings = TestSettings(test_database_url=empty_database.render_as_string(hide_password=False))
     app = create_app(settings)
     app.dependency_overrides[get_today] = lambda: date(2026, 12, 1)
+    app.dependency_overrides[get_user_id] = lambda: LOCAL_USER  # signing in: test_auth.py
     with TestClient(app, base_url="http://localhost") as http:
         api = Api(app, http)
         api.paid_services(FakeLLMClient())  # no test may reach a real provider

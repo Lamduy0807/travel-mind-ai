@@ -15,8 +15,18 @@ uv run alembic upgrade head          # apply database migrations
 uv run python scripts/check.py       # format, lint, types, tests
 ```
 
-Run the API with `uv run uvicorn travelmind.api.app:app` and open <http://127.0.0.1:8000/docs>.
-It has no login yet, so do not expose it beyond this machine.
+Run the API with `uv run uvicorn travelmind.api.app:app`; its description is at
+<http://127.0.0.1:8000/docs>. There is no HTTPS yet, so do not expose it beyond this machine.
+
+Signing in needs an account. There is no open sign-up:
+
+```powershell
+uv run python scripts/user.py create you@example.com    # asks for a password (12+ characters)
+uv run python scripts/user.py password you@example.com  # new password, signs that account out
+uv run python scripts/user.py list
+```
+
+The first account keeps the trips and plans made before there was a login.
 
 For the web page, keep the API running, then run `npm --prefix web run dev` and open
 <http://127.0.0.1:5173>.

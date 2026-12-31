@@ -6,9 +6,12 @@ import {
   type Version,
   answerPlan,
   decidePlan,
+  getMe,
   getPlan,
   getVersions,
   retryPlan,
+  signIn,
+  signOut,
   startPlan,
   watchPlan,
 } from "./api";
@@ -18,6 +21,7 @@ import { type Language, TEXT, type Words } from "./i18n";
 import { Logo } from "./Logo";
 import { PlanView } from "./PlanView";
 import { Progress } from "./Progress";
+import { SignIn } from "./SignIn";
 import { translate } from "./translate";
 import { TripForm } from "./TripForm";
 
@@ -28,6 +32,8 @@ const message = (problem: unknown) => (problem instanceof Error ? problem.messag
 
 export function App() {
   const [language, setLanguage] = useState<Language>("vi");
+  // The signed-in email: undefined until the server has said, null when nobody is signed in.
+  const [me, setMe] = useState<string | null | undefined>(undefined);
   const [runId, setRunId] = useState(fromAddress);
   const [plan, setPlan] = useState<Plan | null>(null);
   const [steps, setSteps] = useState<Step[]>([]);
@@ -53,6 +59,21 @@ export function App() {
     return () => window.removeEventListener("hashchange", follow);
   }, []);
 
+  // Shows a problem. An ended session shows the sign-in page instead.
+  const report = useCallback((problem: unknown) => {
+    if (problem instanceof ApiError && problem.status === 401) setMe(null);
+    else setError(message(problem));
+  }, []);
+
+  useEffect(() => {
+    getMe()
+      .then((found) => setMe(found.email))
+      .catch((problem) => {
+        setMe(null);
+        report(problem);
+      });
+  }, [report]);
+
   const asked = useRef(0);
   const refresh = useCallback(async (id: string) => {
     const request = ++asked.current;
@@ -66,10 +87,9 @@ export function App() {
 
   // Load the plan, then listen until the worker stops.
   useEffect(() => {
-    if (!runId) return;
+    if (!runId || !me) return;
     setSteps([]);
-    const failed = (problem: unknown) => setError(message(problem));
-    refresh(runId).catch(failed);
+    refresh(runId).catch(report);
     return watchPlan(
       runId,
       (step) => {
@@ -78,9 +98,9 @@ export function App() {
           known && known.status === "queued" ? { ...known, status: "running" } : known,
         );
       },
-      () => void refresh(runId).catch(failed),
+      () => void refresh(runId).catch(report),
     );
-  }, [runId, round, refresh]);
+  }, [me, runId, round, refresh, report]);
 
   async function attempt(work: () => Promise<Plan>) {
     setBusy(true);
@@ -92,7 +112,7 @@ export function App() {
       setRunId(next.run_id);
       setRound((count) => count + 1);
     } catch (problem) {
-      setError(message(problem));
+      report(problem);
       // Someone else, such as another tab, may have moved the plan on.
       if (runId && problem instanceof ApiError && problem.status === 409) {
         await refresh(runId).catch(() => {});
@@ -109,6 +129,29 @@ export function App() {
     setSteps([]);
     setVersions([]);
     setError(null);
+  }
+
+  async function enter(email: string, password: string) {
+    setBusy(true);
+    setError(null);
+    try {
+      setMe((await signIn(email, password)).email);
+    } catch (problem) {
+      setError(message(problem)); // here a 401 means a wrong password, which must be shown
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function leave() {
+    setError(null);
+    try {
+      await signOut();
+      restart();
+      setMe(null);
+    } catch (problem) {
+      report(problem);
+    }
   }
 
   const toggle = () => setLanguage(language === "vi" ? "en" : "vi");
@@ -129,7 +172,7 @@ export function App() {
             <Logo />
           </button>
           <nav>
-            {!runId && (
+            {me && !runId && (
               <>
                 <a href="#explore" onClick={(event) => jump(event, "explore")}>
                   {t.explore}
@@ -139,9 +182,14 @@ export function App() {
                 </a>
               </>
             )}
-            {runId && (
+            {me && runId && (
               <button type="button" className="dark" onClick={restart}>
                 {t.newTrip}
+              </button>
+            )}
+            {me && (
+              <button type="button" className="quiet" title={me} onClick={() => void leave()}>
+                {t.signOut}
               </button>
             )}
             <button
@@ -163,82 +211,88 @@ export function App() {
           </p>
         )}
 
-        {!runId && (
-          <TripForm
-            t={t}
-            busy={busy}
-            onStart={(input) => void attempt(() => startPlan(input, language))}
-          />
-        )}
+        {me === null && <SignIn t={t} busy={busy} onSignIn={(e, p) => void enter(e, p)} />}
 
-        {plan && <Progress steps={steps} status={plan.status} t={t} />}
+        {me && (
+          <>
+          {!runId && (
+            <TripForm
+              t={t}
+              busy={busy}
+              onStart={(input) => void attempt(() => startPlan(input, language))}
+            />
+          )}
 
-        {plan?.status === "waiting_answer" && shown?.question && (
-          <Question
-            key={shown.question}
-            question={shown.question}
-            t={t}
-            busy={busy}
-            onAnswer={(answer) => void attempt(() => answerPlan(plan.run_id, answer))}
-          />
-        )}
+          {plan && <Progress steps={steps} status={plan.status} t={t} />}
 
-        {plan?.status === "failed" && (
-          <section className="card">
-            <p role="alert" className="error">
-              {plan.error && translate(plan.error, language)}
+          {plan?.status === "waiting_answer" && shown?.question && (
+            <Question
+              key={shown.question}
+              question={shown.question}
+              t={t}
+              busy={busy}
+              onAnswer={(answer) => void attempt(() => answerPlan(plan.run_id, answer))}
+            />
+          )}
+
+          {plan?.status === "failed" && (
+            <section className="card">
+              <p role="alert" className="error">
+                {plan.error && translate(plan.error, language)}
+              </p>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void attempt(() => retryPlan(plan.run_id))}
+              >
+                {t.retry}
+              </button>
+            </section>
+          )}
+
+          {plan?.status === "done" && shown?.version_status && (
+            <p className={`card outcome ${shown.version_status}`}>
+              {shown.version_status === "approved" ? t.approved : t.rejected}
             </p>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void attempt(() => retryPlan(plan.run_id))}
-            >
-              {t.retry}
-            </button>
-          </section>
-        )}
+          )}
 
-        {plan?.status === "done" && shown?.version_status && (
-          <p className={`card outcome ${shown.version_status}`}>
-            {shown.version_status === "approved" ? t.approved : t.rejected}
-          </p>
-        )}
+          {/* While a change is being worked on, the version it replaces stays visible but dimmed. */}
+          {plan && shown && (
+            <div className={working ? "stale" : undefined}>
+              <PlanView plan={shown} t={t} language={language} />
+            </div>
+          )}
 
-        {/* While a change is being worked on, the version it replaces stays visible but dimmed. */}
-        {plan && shown && (
-          <div className={working ? "stale" : undefined}>
-            <PlanView plan={shown} t={t} language={language} />
-          </div>
-        )}
+          {plan?.status === "waiting_approval" && shown && (
+            <Decide
+              key={shown.version}
+              plan={shown}
+              t={t}
+              busy={busy}
+              onDecide={(decision) => void attempt(() => decidePlan(plan.run_id, decision))}
+            />
+          )}
 
-        {plan?.status === "waiting_approval" && shown && (
-          <Decide
-            key={shown.version}
-            plan={shown}
-            t={t}
-            busy={busy}
-            onDecide={(decision) => void attempt(() => decidePlan(plan.run_id, decision))}
-          />
-        )}
+          {versions.length > 0 && (
+            <section className="card">
+              <h2>{t.versions}</h2>
+              <ul>
+                {versions.map((one) => (
+                  <li key={one.version}>
+                    {t.version} {one.version}: {t.versionStatus[one.status]}
+                    {one.change && ` · ${translate(one.change, language)}`}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
 
-        {versions.length > 0 && (
-          <section className="card">
-            <h2>{t.versions}</h2>
-            <ul>
-              {versions.map((one) => (
-                <li key={one.version}>
-                  {t.version} {one.version}: {t.versionStatus[one.status]}
-                  {one.change && ` · ${translate(one.change, language)}`}
-                </li>
-              ))}
-            </ul>
-          </section>
-        )}
-
-        {plan?.cost_usd && (
-          <p className="note">
-            {t.cost}: US${Number(plan.cost_usd).toFixed(4)}
-          </p>
+          {plan?.cost_usd && (
+            <p className="note">
+              {t.cost}: US${Number(plan.cost_usd).toFixed(4)}
+            </p>
+          )}
+          </>
         )}
       </main>
 

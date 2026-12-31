@@ -1,6 +1,11 @@
 export type Language = "vi" | "en";
 
 const vi = {
+  signIn: "Đăng nhập",
+  signOut: "Đăng xuất",
+  email: "Email",
+  password: "Mật khẩu",
+  signInNote: "Tài khoản do người quản trị tạo. Chưa có đăng ký tự do.",
   tagline: "Lên kế hoạch chuyến đi, có nguồn cho từng thông tin",
   newTrip: "Chuyến đi mới",
   planTitle: "Đi đâu?",
@@ -188,6 +193,11 @@ const vi = {
 };
 
 const en: typeof vi = {
+  signIn: "Sign in",
+  signOut: "Sign out",
+  email: "Email",
+  password: "Password",
+  signInNote: "Accounts are created by the administrator. There is no open sign-up.",
   tagline: "Plan a trip, with a source for every fact",
   newTrip: "New trip",
   planTitle: "Where to?",

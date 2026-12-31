@@ -21,6 +21,7 @@ from tests.integration.test_workflow import RoutedLLM
 from travelmind.api.app import create_app
 from travelmind.api.dependencies import get_today, get_user_id
 from travelmind.api.plans import get_queue
+from travelmind.config import LOCAL_USER
 from travelmind.db.itineraries import ItineraryStore
 from travelmind.db.jobs import Job, JobStatus, JobStore
 from travelmind.extraction import TripDraft
@@ -118,6 +119,7 @@ def plans(empty_database: URL) -> Iterator[Harness]:
     app = create_app(settings)
     queue = Queue()
     app.dependency_overrides[get_today] = lambda: TODAY
+    app.dependency_overrides[get_user_id] = lambda: LOCAL_USER  # signing in: test_auth.py
     app.dependency_overrides[get_queue] = lambda: queue
     with TestClient(app, base_url="http://localhost") as http:
         yield Harness(http, empty_database, queue)

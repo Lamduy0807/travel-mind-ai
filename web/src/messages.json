@@ -1,4 +1,7 @@
 [
+  {"en": "^wrong email or password$", "vi": "sai email hoặc mật khẩu"},
+  {"en": "^too many attempts; wait 15 minutes$", "vi": "thử quá nhiều lần; hãy đợi 15 phút"},
+  {"en": "^sign in first$", "vi": "bạn cần đăng nhập"},
   { "en": "^search failed: it took too long$", "vi": "tìm kiếm không được: quá thời gian chờ" },
   { "en": "^search failed: could not read the results: (.*)$", "vi": "tìm kiếm không được: không đọc được kết quả: $1" },
   { "en": "^search failed: (.*)$", "vi": "tìm kiếm không được: $1" },
