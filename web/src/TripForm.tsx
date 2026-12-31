@@ -2,6 +2,7 @@ import { type FormEvent, useRef, useState } from "react";
 import type { Words } from "./i18n";
 import { isMotorbike, motorbikeInput, MotorbikePrices, NO_MOTORBIKE } from "./Motorbike";
 import { PHOTOS, type Scene } from "./photos";
+import { DateField } from "./Pickers";
 import { NO_TIMES, Times, timesInput } from "./Times";
 
 export type TripInput = { text: string } | { requirements: unknown };
@@ -113,20 +114,34 @@ export function TripForm({
     const error = touched[name] ? problem(name, fields[name], t) : null;
     return (
       <div className="field">
-        <label htmlFor={name}>
+        <label htmlFor={name} className={REQUIRED.includes(name) ? "required" : undefined}>
           {label}
-          {!REQUIRED.includes(name) && <small> ({t.optional})</small>}
         </label>
-        <input
-          id={name}
-          name={name}
-          value={fields[name]}
-          aria-invalid={!!error}
-          aria-describedby={error ? `${name}-error` : undefined}
-          onChange={(event) => setFields({ ...fields, [name]: event.target.value })}
-          onBlur={() => setTouched((seen) => ({ ...seen, [name]: true }))}
-          {...props}
-        />
+        {props.type === "date" ? (
+          <DateField
+            t={t}
+            id={name}
+            name={name}
+            required={REQUIRED.includes(name)}
+            value={fields[name]}
+            onChange={(value) => setFields((known) => ({ ...known, [name]: value }))}
+            // Not onBlur: clicking in the calendar would show "required" while choosing.
+            onCalendarClose={() => setTouched((seen) => ({ ...seen, [name]: true }))}
+            {...(error ? { ariaInvalid: "true", ariaDescribedBy: `${name}-error` } : {})}
+          />
+        ) : (
+          <input
+            id={name}
+            name={name}
+            value={fields[name]}
+            aria-required={REQUIRED.includes(name)}
+            aria-invalid={!!error}
+            aria-describedby={error ? `${name}-error` : undefined}
+            onChange={(event) => setFields({ ...fields, [name]: event.target.value })}
+            onBlur={() => setTouched((seen) => ({ ...seen, [name]: true }))}
+            {...props}
+          />
+        )}
         {error && (
           <p id={`${name}-error`} className="field-error">
             {error}
@@ -180,6 +195,9 @@ export function TripForm({
             </div>
           ) : (
             <div className="card">
+              <p className="note">
+                <span className="required" aria-hidden="true" /> {t.requiredNote}
+              </p>
               <div className="grid">
                 {input("origin", t.origin, { maxLength: 200 })}
                 {input("destination", t.destination, { maxLength: 200 })}
@@ -188,10 +206,7 @@ export function TripForm({
                 {input("guest_count", t.guests, { ...whole, max: 30 })}
                 {input("budget", t.budgetMax, whole)}
                 <div className="field">
-                  <label htmlFor="stay_type">
-                    {t.stayType}
-                    <small> ({t.optional})</small>
-                  </label>
+                  <label htmlFor="stay_type">{t.stayType}</label>
                   <select
                     id="stay_type"
                     name="stay_type"

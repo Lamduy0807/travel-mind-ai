@@ -278,7 +278,7 @@ test("checks the form before sending structured requirements", async () => {
 
   type("Nơi đi", "TP.HCM");
   type("Nơi đến", "Đà Lạt");
-  type("Ngày khởi hành", "2027-01-15");
+  type("Ngày khởi hành", "15/01/2027");
   type("Số ngày", "31");
   type("Số người", "5");
   press("Lập kế hoạch");
@@ -286,6 +286,7 @@ test("checks the form before sending structured requirements", async () => {
 
   type("Số ngày", "4");
   type(/Ngân sách tối đa/, "3500000");
+  type("Giờ xuất phát", "7:30");
   press("Lập kế hoạch");
   expect((await screen.findByRole("alert")).textContent).toContain("at most 3 plans");
   expect(sent(fetch, "/api/v1/plans")).toEqual({
@@ -299,6 +300,7 @@ test("checks the form before sending structured requirements", async () => {
       budget_per_person: { maximum: "3500000", currency: "VND" },
       accommodation: null,
       transport_preference: null,
+      departure_time: "07:30",
     },
   });
 });

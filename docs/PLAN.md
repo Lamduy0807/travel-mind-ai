@@ -147,6 +147,7 @@ Added 2026-12-31 after trying the staging app. Done in the order listed.
 | T6.6 | Edit the schedule directly: remove, move, reorder, change length, add a place | Each edit is recalculated and checked by code, and saved as a new version | done |
 | T6.7 | Redesign the web app to look more professional, on phone and desktop, in both languages | You review screenshots of each screen and approve the look | done |
 | T6.8 | Place photos from Wikimedia Commons with author and licence, matched by place name; otherwise an illustration by kind of place. Done together with T6.7 | A matching photo shows its credit; a doubtful or missing one shows an illustration, never an unrelated photo | done |
+| T6.9 | Line up the trip form, mark required fields with a red *, and use readable date and time pickers (react-datepicker, MIT) | Labels and inputs line up on phone and desktop; a picked date and time reach the plan | review |
 
 ### Later, not in this plan
 

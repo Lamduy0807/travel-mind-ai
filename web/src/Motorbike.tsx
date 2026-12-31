@@ -38,10 +38,7 @@ export function MotorbikePrices({
 }) {
   const price = (name: "fuel" | "rent", label: string) => (
     <div className="field">
-      <label htmlFor={`bike-${name}`}>
-        {label}
-        <small> ({t.optional})</small>
-      </label>
+      <label htmlFor={`bike-${name}`}>{label}</label>
       <input
         id={`bike-${name}`}
         type="number"

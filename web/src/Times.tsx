@@ -1,4 +1,5 @@
 import type { Words } from "./i18n";
+import { TimeField } from "./Pickers";
 
 // As in timetabled() in agents/itinerary.py, which decides; this only chooses the label.
 export const isTimetabled = (wish: string) => {
@@ -35,15 +36,12 @@ export function Times({
 }) {
   const field = (name: keyof TimeFields, label: string) => (
     <div className="field">
-      <label htmlFor={`time-${name}`}>
-        {label}
-        <small> ({t.optional})</small>
-      </label>
-      <input
+      <label htmlFor={`time-${name}`}>{label}</label>
+      <TimeField
+        t={t}
         id={`time-${name}`}
-        type="time"
         value={value[name]}
-        onChange={(event) => onChange({ ...value, [name]: event.target.value })}
+        onChange={(time) => onChange({ ...value, [name]: time })}
       />
     </div>
   );
