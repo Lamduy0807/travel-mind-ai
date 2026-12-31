@@ -130,7 +130,7 @@ Done next, before Milestones 3 and 4 (decided 2026-12-31).
 | T5.2 | Security controls: rate limits, safe URL fetching, audit log, data retention | Security test report against §14.3 | done |
 | T5.3 | Failure recovery: provider outage, worker crash, stale data | Each failure in §11.3 is demonstrated | done |
 | T5.4 | CI pipeline with the quality gates in §13.5 | A failing test blocks a merge | done |
-| T5.5 | Staging deployment, load test, backup and restore | Staging works; a backup is restored successfully | todo |
+| T5.5 | Staging deployment, load test, backup and restore | Staging works; a backup is restored successfully | doing |
 | T5.6 | Runbooks, remaining ADRs, final acceptance review (§19) | Every checklist item has evidence | todo |
 
 ### Later, not in this plan
@@ -150,7 +150,7 @@ Claude will ask each one when its task starts.
 | T2.11 | Which background job library? | Compare Celery and ARQ, including whether each is actively maintained |
 | T3.1 | Which embedding model, and which documents may we store? | A model with good Vietnamese support; only content we have the right to use |
 | T4.4 | Langfuse cloud or self-hosted? | Decide based on where trip data may be stored |
-| T5.5 | Where to deploy, and with what budget? | Decide after Milestone 4 |
+| T5.5 | Where to deploy, and with what budget? | Decided 2026-12-31: own computer with Tailscale Funnel, free (ADR-015) |
 
 ## 6. Main risks
 

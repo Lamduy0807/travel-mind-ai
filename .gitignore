@@ -29,3 +29,6 @@ node_modules/
 # Saved search results (third-party page text) and the local spending record
 evals/recordings/
 evals/spend-*.json
+
+# Database backups made by deploy/compose.yaml
+deploy/backups/

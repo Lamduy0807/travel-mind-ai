@@ -1,0 +1,34 @@
+# By default this serves plain HTTP on port 80, and Tailscale Funnel provides HTTPS in front of it.
+# On a server with its own name, set SITE_ADDRESS to that name: Caddy then gets the certificate itself.
+{
+	servers {
+		# What Tailscale says about the visitor arrives through Docker's private network. It is
+		# believed only from there.
+		trusted_proxies static private_ranges
+	}
+}
+
+{$SITE_ADDRESS::80} {
+	encode gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		Content-Security-Policy "default-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		-Server
+	}
+
+	handle /api/* {
+		reverse_proxy api:8000 {
+			# One address, the visitor's: the app counts sign-in attempts by it.
+			header_up X-Forwarded-For {client_ip}
+		}
+	}
+
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
+}

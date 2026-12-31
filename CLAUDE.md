@@ -36,6 +36,7 @@ uv run python scripts/audit.py       # latest audit log entries
 uv run python scripts/openapi.py     # after an API change: update docs/openapi.json
 uv run pip-audit --skip-editable     # known vulnerabilities in Python packages
 docker build -t travelmind .         # image for the API and worker
+docker compose -f deploy/compose.yaml up -d --build --wait  # production setup (needs deploy/.env)
 uv run python scripts/check.py       # all checks: format, lint, types, tests
 uv run ruff format .                 # fix formatting
 uv run ruff check --fix .            # fix lint issues
