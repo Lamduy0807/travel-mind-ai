@@ -110,6 +110,12 @@ export interface Budget {
   warnings: string[];
 }
 
+export interface MotorbikeInput {
+  rented: boolean | null;
+  fuel_price_per_litre: Money | null;
+  rental_price_per_day: Money | null;
+}
+
 export interface Requirements {
   origin: string;
   destination: string;
@@ -118,6 +124,7 @@ export interface Requirements {
   guest_count: number;
   budget_per_person: { minimum: string | null; maximum: string; currency: string } | null;
   transport_preference: string | null;
+  motorbike?: MotorbikeInput | null;
   accommodation: { type: string | null; minimum_bedrooms: number | null } | null;
 }
 
@@ -166,7 +173,7 @@ export interface Step {
 
 export type Decision =
   | { action: "approve" | "reject" }
-  | { action: "change"; text?: string; remove: string[] };
+  | { action: "change"; text?: string; remove: string[]; motorbike?: MotorbikeInput };
 
 export class ApiError extends Error {
   constructor(

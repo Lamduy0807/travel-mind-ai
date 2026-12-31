@@ -5,6 +5,7 @@ import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from datetime import date
+from decimal import Decimal
 from typing import Any
 
 import pytest
@@ -15,7 +16,7 @@ from sqlalchemy import URL
 from tests.integration.test_database import alembic_config
 from tests.unit.test_extraction import draft
 from travelmind.config import LOCAL_USER
-from travelmind.contracts import TripRequirements
+from travelmind.contracts import Money, Motorbike, TripRequirements
 from travelmind.db.itineraries import ItineraryStore
 from travelmind.fakes import ANSWERS, demo_maps, demo_search
 from travelmind.llm import FakeLLMClient, LLMError, LLMReply
@@ -343,6 +344,33 @@ def test_a_change_makes_a_new_version_and_keeps_the_old(empty_database: URL) -> 
         await workflow.resume("r1", decision=Decision(action=Action.APPROVE))
         versions = await make.store.versions(LOCAL_USER, "r1")  # type: ignore[attr-defined]
         assert [v.status for v in versions] == ["draft", "approved"]
+
+    scenario(empty_database, body)
+
+
+def test_a_motorbike_trip_takes_a_fuel_price_later_without_any_model(empty_database: URL) -> None:
+    async def body(make: Make) -> None:
+        llm = RoutedLLM()
+        workflow = make(llm)
+        trip = TRIP.model_copy(update={"transport_preference": "xe máy"})
+        offered = await workflow.start("r1", today=TODAY, requirements=trip)
+        assert "transport_options" not in llm.purposes  # no fare is looked for
+        [line] = [
+            item["item"]
+            for item in offered.state["budget"]["lines"]
+            if item["item"]["category"] == "transport"
+        ]
+        assert line["status"] == "missing"
+
+        llm.requests.clear()
+        price = Motorbike(fuel_price_per_litre=Money(amount=Decimal(20_000), currency="VND"))
+        changed = await workflow.resume(
+            "r1", decision=Decision(action=Action.CHANGE, motorbike=price)
+        )
+
+        assert llm.purposes == []
+        assert changed.awaiting_version == 2
+        assert "transport" in changed.state["budget"]["by_category"]
 
     scenario(empty_database, body)
 

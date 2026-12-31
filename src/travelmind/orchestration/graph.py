@@ -37,6 +37,7 @@ from travelmind.contracts import AgentResult, AgentStatus, TripRequirements
 from travelmind.db.itineraries import ItineraryStore
 from travelmind.extraction import Extraction, TripDraft, extract_requirements
 from travelmind.llm import LLMClient
+from travelmind.motorbike import by_motorbike
 from travelmind.orchestration.merge import merge_results
 from travelmind.orchestration.replan import (
     Action,
@@ -160,6 +161,7 @@ def build_graph(
                 stays.stays if stays else (),
                 activities,
                 days,
+                transport.road if transport else None,
             ),
         )
         done = state.get("revisions", [])
@@ -172,7 +174,9 @@ def build_graph(
                 activities,
                 days,
                 unavailable={Target(r["target"]) for r in done}
-                | {Target(name) for name in disabled if name in set(Target)},
+                | {Target(name) for name in disabled if name in set(Target)}
+                # There is no fare to search for when the group rides there.
+                | ({Target.TRANSPORT} if by_motorbike(trip) else set()),
             )
         update: TravelState = {
             "budget": report.model_dump(mode="json"),
@@ -276,10 +280,14 @@ def build_graph(
             if read.requirements is None:
                 problems.append(f"the change was not applied: {read.question}")
             else:
-                new = read.requirements
+                # The request in words carries no prices, so keep the ones already entered.
+                new = read.requirements.model_copy(update={"motorbike": old.motorbike})
                 update["draft"] = read.draft.model_dump(mode="json")
-                update["requirements"] = new.model_dump(mode="json")
-                notes += [f"changed {name}" for name in changed_fields(old, new)]
+        if decision.motorbike is not None:
+            new = new.model_copy(update={"motorbike": decision.motorbike})
+        if new != old:
+            update["requirements"] = new.model_dump(mode="json")
+            notes += [f"changed {name}" for name in changed_fields(old, new)]
 
         removed = list(state.get("removed", []))
         known = {fold(a.name): a.name for a in _activities(state)}

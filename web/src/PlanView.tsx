@@ -2,6 +2,7 @@ import type { Activity, Budget, Fact, Requirements, Snapshot } from "./api";
 import { Badge, Cited } from "./Evidence";
 import { amount, clock, day, range } from "./format";
 import type { Language, Words } from "./i18n";
+import { isMotorbike } from "./Motorbike";
 import { translate } from "./translate";
 
 type Props = { plan: Snapshot; t: Words; language: Language };
@@ -294,7 +295,11 @@ function Options({ plan, t, language }: Props) {
       {transport && (
         <details open>
           <summary>{t.transport}</summary>
-          {!transport.data?.options.length && <p className="note">{t.nothing}</p>}
+          {!transport.data?.options.length && (
+            <p className="note">
+              {isMotorbike(plan.requirements?.transport_preference ?? "") ? t.bikeNoFare : t.nothing}
+            </p>
+          )}
           <ul className="facts">
             {transport.data?.options.map((option, index) => (
               <li key={index}>

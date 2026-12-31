@@ -5,9 +5,10 @@ from typing import Self
 
 from pydantic import Field, model_validator
 
-from travelmind.contracts import TripRequirements
+from travelmind.contracts import Motorbike, TripRequirements
 from travelmind.contracts.base import Contract, ShortText
 from travelmind.extraction import TripDraft
+from travelmind.motorbike import by_motorbike
 
 MAX_CHANGES = 5
 
@@ -22,12 +23,15 @@ class Decision(Contract):
     action: Action
     text: str | None = Field(default=None, min_length=1, max_length=1000)  # "7 triệu mỗi người"
     remove: tuple[ShortText, ...] = ()  # activity names to leave out
+    motorbike: Motorbike | None = None  # prices for riding there
 
     @model_validator(mode="after")
     def _change_says_what(self) -> Self:
-        wants = self.text is not None or bool(self.remove)
+        wants = self.text is not None or bool(self.remove) or self.motorbike is not None
         if wants is not (self.action is Action.CHANGE):
-            raise ValueError("a change, and only a change, needs text or activities to remove")
+            raise ValueError(
+                "a change, and only a change, needs text or activities to remove, or prices"
+            )
         return self
 
 
@@ -45,7 +49,7 @@ def agents_to_rerun(old: TripRequirements, new: TripRequirements) -> list[str]:
     agents = []
     if "start_date" in changed and old.start_date.month != new.start_date.month:
         agents.append("research")
-    if "origin" in changed:
+    if "origin" in changed or by_motorbike(old) is not by_motorbike(new):
         agents.append("transport")
     if "accommodation" in changed or (old.nights == 0) is not (new.nights == 0):
         agents.append("accommodation")

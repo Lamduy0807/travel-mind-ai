@@ -140,7 +140,7 @@ Added 2026-12-31 after trying the staging app. Done in the order listed.
 | ID | Task | How you check it | Status |
 |---|---|---|---|
 | T6.1 | Fix opening hours: "10h đêm" is read as 10:00 instead of 22:00 | The phrase from the source gives 06:00–22:00 in a test | done |
-| T6.2 | Respect a motorbike choice in transport search, budget and travel times | A motorbike trip shows no bus fare; a cost without a source stays missing; a route warning is shown | todo |
+| T6.2 | Respect a motorbike choice in transport search, budget and travel times | A motorbike trip shows no bus fare; a cost without a source stays missing; a route warning is shown | done |
 | T6.3 | Optional departure and return times, used to set the first and last day | Changing them changes the hours planned on those days | todo |
 | T6.4 | Fill long gaps with nearby open places, or label them as free time; locate more places | The two-day Vũng Tàu trip has no unexplained long gap | todo |
 | T6.5 | "My plans" page: list, reopen and delete your own plans and see their versions | Sign in, open an earlier plan without its link; another account cannot see it | todo |
@@ -166,7 +166,7 @@ Claude will ask each one when its task starts.
 | T3.1 | Which embedding model, and which documents may we store? | A model with good Vietnamese support; only content we have the right to use |
 | T4.4 | Langfuse cloud or self-hosted? | Decide based on where trip data may be stored |
 | T5.5 | Where to deploy, and with what budget? | Decided 2026-12-31: own computer with Tailscale Funnel, free (ADR-015) |
-| T6.2 | Own motorbike, rented, or the organizer chooses? Where does the fuel price come from? | Let the organizer choose; fuel price sourced or entered, else missing |
+| T6.2 | Own motorbike, rented, or the organizer chooses? Where does the fuel price come from? | Decided 2026-12-31: the organizer chooses own or rented; fuel and rent prices are entered by them, else missing; assume 2.5 L/100 km and 2 people per motorbike |
 | T6.3 | Is the return time when you get home, or when you leave the destination? | When you get home |
 | T6.5 | Does "review" mean reopening past plans, or also rating and commenting on them? | Reopening first; rating later |
 | T6.7 | Which visual style or reference? | Decided 2026-12-31: style B (travel, warm colours, imagery) from `docs/mockups/ui-styles.html` |

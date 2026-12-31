@@ -7,7 +7,7 @@ from typing import Any, Self
 from pydantic import Field, ValidationInfo, field_validator, model_validator
 
 from travelmind.contracts.base import Contract, ShortText
-from travelmind.contracts.money import Amount, CurrencyCode, check_minor_units
+from travelmind.contracts.money import Amount, CurrencyCode, Money, check_minor_units
 
 MAX_DURATION_DAYS = 30
 MAX_GUESTS = 30
@@ -42,6 +42,21 @@ class BudgetPerPerson(Contract):
         return self
 
 
+class Motorbike(Contract):
+    """What the organizer knows about riding there. Prices are theirs; none is looked up."""
+
+    rented: bool | None = None  # None: as the transport preference says, else their own
+    fuel_price_per_litre: Money | None = None
+    rental_price_per_day: Money | None = None  # for one motorbike
+
+    @model_validator(mode="after")
+    def _prices_are_not_zero(self) -> Self:
+        for price in (self.fuel_price_per_litre, self.rental_price_per_day):
+            if price is not None and price.amount <= 0:
+                raise ValueError("a price must be above zero")
+        return self
+
+
 class TripRequirements(Contract):
     origin: ShortText
     destination: ShortText
@@ -51,6 +66,7 @@ class TripRequirements(Contract):
     budget_per_person: BudgetPerPerson | None = None
     transport_preference: ShortText | None = None
     accommodation: AccommodationPreference | None = None
+    motorbike: Motorbike | None = None
 
     @field_validator("start_date")
     @classmethod

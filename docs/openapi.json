@@ -369,6 +369,16 @@
           "action": {
             "$ref": "#/components/schemas/Action"
           },
+          "motorbike": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Motorbike-Input"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "remove": {
             "default": [],
             "items": {
@@ -458,6 +468,132 @@
           "email"
         ],
         "title": "Me",
+        "type": "object"
+      },
+      "Money-Input": {
+        "additionalProperties": false,
+        "properties": {
+          "amount": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Amount"
+          },
+          "currency": {
+            "pattern": "^[A-Z]{3}$",
+            "title": "Currency",
+            "type": "string"
+          }
+        },
+        "required": [
+          "amount",
+          "currency"
+        ],
+        "title": "Money",
+        "type": "object"
+      },
+      "Money-Output": {
+        "additionalProperties": false,
+        "properties": {
+          "amount": {
+            "title": "Amount",
+            "type": "string"
+          },
+          "currency": {
+            "pattern": "^[A-Z]{3}$",
+            "title": "Currency",
+            "type": "string"
+          }
+        },
+        "required": [
+          "amount",
+          "currency"
+        ],
+        "title": "Money",
+        "type": "object"
+      },
+      "Motorbike-Input": {
+        "additionalProperties": false,
+        "description": "What the organizer knows about riding there. Prices are theirs; none is looked up.",
+        "properties": {
+          "fuel_price_per_litre": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Money-Input"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rental_price_per_day": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Money-Input"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rented": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rented"
+          }
+        },
+        "title": "Motorbike",
+        "type": "object"
+      },
+      "Motorbike-Output": {
+        "additionalProperties": false,
+        "description": "What the organizer knows about riding there. Prices are theirs; none is looked up.",
+        "properties": {
+          "fuel_price_per_litre": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Money-Output"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rental_price_per_day": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Money-Output"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rented": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rented"
+          }
+        },
+        "title": "Motorbike",
         "type": "object"
       },
       "PlanOut": {
@@ -947,6 +1083,16 @@
             "title": "Guest Count",
             "type": "integer"
           },
+          "motorbike": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Motorbike-Input"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "origin": {
             "maxLength": 200,
             "minLength": 1,
@@ -1022,6 +1168,16 @@
             "minimum": 1.0,
             "title": "Guest Count",
             "type": "integer"
+          },
+          "motorbike": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Motorbike-Output"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "origin": {
             "maxLength": 200,
