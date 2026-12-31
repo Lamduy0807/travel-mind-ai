@@ -25,3 +25,7 @@ node_modules/
 
 # Cached provider responses
 .cache/
+
+# Saved search results (third-party page text) and the local spending record
+evals/recordings/
+evals/spend-*.json

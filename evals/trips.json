@@ -1,0 +1,9 @@
+{
+  "trips": [
+    {"id": "T1", "requirements": {"origin": "TP.HCM", "destination": "Đà Lạt", "start_date": "2027-03-12", "duration_days": 4, "guest_count": 5, "budget_per_person": {"maximum": 3500000, "currency": "VND"}, "accommodation": {"type": "entire_home", "minimum_bedrooms": 3}}},
+    {"id": "T2", "requirements": {"origin": "Hà Nội", "destination": "Đà Nẵng", "start_date": "2027-04-09", "duration_days": 4, "guest_count": 2, "budget_per_person": {"maximum": 6000000, "currency": "VND"}}},
+    {"id": "T3", "requirements": {"origin": "TP.HCM", "destination": "Phú Quốc", "start_date": "2027-05-14", "duration_days": 4, "guest_count": 4, "budget_per_person": {"maximum": 7000000, "currency": "VND"}}},
+    {"id": "T4", "requirements": {"origin": "Hà Nội", "destination": "Sa Pa", "start_date": "2027-03-19", "duration_days": 4, "guest_count": 3, "budget_per_person": {"maximum": 4000000, "currency": "VND"}}},
+    {"id": "T5", "requirements": {"origin": "TP.HCM", "destination": "Nha Trang", "start_date": "2027-06-11", "duration_days": 4, "guest_count": 2, "budget_per_person": {"maximum": 4000000, "currency": "VND"}}}
+  ]
+}

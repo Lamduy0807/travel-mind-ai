@@ -44,6 +44,7 @@ uv run python scripts/transport.py "TP.HCM" "Đà Lạt"  # live transport optio
 uv run python scripts/stays.py "Đà Lạt" --bedrooms 3  # live stay search (about $0.03)
 uv run python scripts/activities.py "Đà Lạt"  # live activity search (about $0.03)
 uv run python scripts/evaluate.py    # evaluation set, live (about $0.07); reports in evals/reports/
+uv run python scripts/compare.py --fake  # 40-case comparison, free; without --fake under US$1
 uv add <package>                     # add a dependency (use --dev for tools)
 uv run python scripts/llm_smoke.py   # one live Claude call (costs money)
 uv run python scripts/extract.py "..."  # try requirement extraction (costs money)

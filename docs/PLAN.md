@@ -94,7 +94,7 @@ Goal: the complete Da Lat scenario (§6), from request to approved plan.
 | T2.10 | Approval step, versioned itineraries, and re-planning | Approve, reject or change a plan; older versions remain | done |
 | T2.11 | Background execution and live progress (SSE) | Start a plan and watch each step without a blocked request | done |
 | T2.12 | Web app: trip form, progress, itinerary, budget, approval, both languages | You plan the Da Lat trip fully in the browser | done |
-| T2.13 | Compare single-agent and multi-agent versions; grow the evaluation set to about 40 cases | Report on quality, cost and latency | todo |
+| T2.13 | Compare single-agent and multi-agent versions; grow the evaluation set to about 40 cases | Report on quality, cost and latency | done |
 
 **Checkpoint:** if multi-agent is not measurably better, we decide together whether to simplify.
 
