@@ -1,0 +1,11 @@
+# Only what the image needs is sent to the build, so that no secret or local data can slip in.
+*
+!pyproject.toml
+!uv.lock
+!README.md
+!alembic.ini
+!src
+!scripts
+!migrations
+**/__pycache__
+**/*.pyc

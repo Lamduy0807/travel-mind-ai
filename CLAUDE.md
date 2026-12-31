@@ -33,6 +33,9 @@ docker compose down                  # stop the database, keeping data
 uv run uvicorn travelmind.api.app:app  # API at http://127.0.0.1:8000/docs (this machine only)
 uv run python scripts/user.py create you@example.com  # account to sign in with (asks a password)
 uv run python scripts/audit.py       # latest audit log entries
+uv run python scripts/openapi.py     # after an API change: update docs/openapi.json
+uv run pip-audit --skip-editable     # known vulnerabilities in Python packages
+docker build -t travelmind .         # image for the API and worker
 uv run python scripts/check.py       # all checks: format, lint, types, tests
 uv run ruff format .                 # fix formatting
 uv run ruff check --fix .            # fix lint issues

@@ -25,9 +25,10 @@ a penetration test.
 | Data retention | Met | Trips and plans until deleted; run records, sources and saved workflow state 90 days; audit log 1 year ([ADR-014](adr/014-spending-limit-and-retention.md)) | `test_old_data_is_removed_and_recent_data_kept`, `test_deleting_a_plan_removes_everything_saved_for_it` |
 | Backup and restore testing | **Not met** | None yet | T5.5 |
 
-Also checked: requests sent by another website are refused
-(`test_another_website_cannot_act_for_a_signed_in_user`); `npm audit` found no known
-vulnerabilities in the web packages on 2026-12-31.
+Also checked (the package and secret scans were added with T5.4): requests sent by another website are refused
+(`test_another_website_cannot_act_for_a_signed_in_user`); `npm audit` and `pip-audit` found no known
+vulnerabilities in the web or Python packages on 2026-12-31, and `gitleaks` found no secret in the
+git history. CI repeats these checks on every change ([ci.md](ci.md)).
 
 ## Open before anyone else can reach the app
 
@@ -35,8 +36,7 @@ vulnerabilities in the web packages on 2026-12-31.
    Without that address, all users would share one request limit.
 2. Backups, and one restore that has been tried.
 3. A password for Redis and a strong one for the database, neither reachable from outside.
-4. An audit of the Python packages. No tool for it is installed.
-5. Turning off or protecting the API description pages (`/docs`).
+4. Turning off or protecting the API description pages (`/docs`).
 
 ## Known limits
 
