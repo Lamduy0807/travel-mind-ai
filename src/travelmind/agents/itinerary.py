@@ -448,36 +448,40 @@ class ItineraryAgent:
             if not a.location
         ]
 
-        violations = check_schedule(days, requirements, routes.car_minutes)
-        planned = sum(i.kind is ItemKind.ACTIVITY for d in days for i in d.items)
-        if violations:
-            warnings.append(f"the schedule breaks {len(violations)} rule(s)")
-        if not planned:
-            warnings.append("no activity could be fitted into the days")
-        sources, facts = _travel_facts(routes)
-        status = AgentStatus.SUCCESS
-        if not planned:
-            status = AgentStatus.FAILED
-        elif violations or warnings:
-            status = AgentStatus.PARTIAL
-        return AgentResult[ItineraryData](
-            agent_name=self.name,
-            status=status,
-            data=ItineraryData(
-                days=tuple(days),
-                unscheduled=tuple(unscheduled),
-                violations=tuple(violations),
-                assumptions=(
-                    _arriving(requirements, arrival),
-                    _leaving(requirements),
-                    "the time to and from your accommodation is not included",
-                ),
-            ),
-            facts=facts,
-            sources=sources,
-            warnings=tuple(dict.fromkeys(warnings)),
-            execution_time_ms=round((timer.perf_counter() - started) * 1000),
-        )
+        return _result(requirements, arrival, days, unscheduled, routes, warnings, started=started)
+
+    async def arrange(
+        self,
+        requirements: TripRequirements,
+        days: list[list[tuple[Activity, int]]],
+        others: tuple[Activity, ...],
+        road: Route | None = None,
+    ) -> AgentResult[ItineraryData]:
+        """The organizer's own order and lengths. Code sets the times; no model is asked."""
+        started = timer.perf_counter()
+        warnings: list[str] = []
+        arrival = arrival_time(requirements, road)
+        routes = _Routes(self._maps, warnings)
+        built: list[Day] = []
+        unscheduled: list[Unscheduled] = []
+        for number, visits in enumerate(days, start=1):
+            window = day_window(number, requirements, arrival)
+            day = requirements.start_date + timedelta(days=number - 1)
+            one, skipped = await build_day(day, window, visits, routes)
+            built.append(mark_free_time(one, window))
+            for left in skipped:
+                warnings.append(f"{left.name} was not placed: {left.reason}")
+            unscheduled += skipped
+        listed = {name for one in built for name in _placed(one)} | {u.name for u in unscheduled}
+        unscheduled += [
+            Unscheduled(
+                name=a.name,
+                reason="not chosen" if a.location else "its location is not known",
+            )
+            for a in others
+            if a.name not in listed
+        ]
+        return _result(requirements, arrival, built, unscheduled, routes, warnings, started=started)
 
     def _failed(self, why: str, started: float) -> AgentResult[ItineraryData]:
         return AgentResult[ItineraryData](
@@ -486,6 +490,48 @@ class ItineraryAgent:
             warnings=(why,),
             execution_time_ms=round((timer.perf_counter() - started) * 1000),
         )
+
+
+def _result(
+    requirements: TripRequirements,
+    arrival: time | None,
+    days: list[Day],
+    unscheduled: list[Unscheduled],
+    routes: "_Routes",
+    warnings: list[str],
+    *,
+    started: float,
+) -> AgentResult[ItineraryData]:
+    violations = check_schedule(days, requirements, routes.car_minutes)
+    planned = sum(i.kind is ItemKind.ACTIVITY for d in days for i in d.items)
+    if violations:
+        warnings.append(f"the schedule breaks {len(violations)} rule(s)")
+    if not planned:
+        warnings.append("no activity could be fitted into the days")
+    sources, facts = _travel_facts(routes)
+    status = AgentStatus.SUCCESS
+    if not planned:
+        status = AgentStatus.FAILED
+    elif violations or warnings:
+        status = AgentStatus.PARTIAL
+    return AgentResult[ItineraryData](
+        agent_name=ItineraryAgent.name,
+        status=status,
+        data=ItineraryData(
+            days=tuple(days),
+            unscheduled=tuple(unscheduled),
+            violations=tuple(violations),
+            assumptions=(
+                _arriving(requirements, arrival),
+                _leaving(requirements),
+                "the time to and from your accommodation is not included",
+            ),
+        ),
+        facts=facts,
+        sources=sources,
+        warnings=tuple(dict.fromkeys(warnings)),
+        execution_time_ms=round((timer.perf_counter() - started) * 1000),
+    )
 
 
 def _travel_facts(routes: _Routes) -> tuple[tuple[Source, ...], tuple[Fact, ...]]:

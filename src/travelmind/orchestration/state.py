@@ -33,6 +33,8 @@ class TravelState(TypedDict, total=False):
     change_note: str | None
     changes: int
     removed: list[str]  # activities the organizer asked to leave out
+    edits: int  # of the schedule, by hand
+    hand_edited: bool  # the review must not undo what was arranged by hand
     replan_days: bool
 
     warnings: list[str]

@@ -133,6 +133,7 @@ export interface Requirements {
 export interface Snapshot {
   question: string | null;
   changes?: number;
+  edits?: number;
   version?: number;
   version_status?: "draft" | "approved" | "rejected";
   requirements?: Requirements;
@@ -186,8 +187,14 @@ export interface Step {
   status: "started" | "finished" | "waiting" | "failed";
 }
 
+export interface PlannedVisit {
+  name: string;
+  minutes: number;
+}
+
 export type Decision =
   | { action: "approve" | "reject" }
+  | { action: "edit"; remove: string[]; days: PlannedVisit[][] }
   | { action: "change"; text?: string; remove: string[];
       motorbike?: MotorbikeInput;
       departure_time?: string;

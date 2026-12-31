@@ -17,6 +17,7 @@ import {
   watchPlan,
 } from "./api";
 import { Decide } from "./Decide";
+import { Editor } from "./Editor";
 import { Footer } from "./Footer";
 import { type Language, TEXT, type Words } from "./i18n";
 import { Logo } from "./Logo";
@@ -42,6 +43,7 @@ export function App() {
   const [runId, setRunId] = useState(fromAddress);
   const [listing, setListing] = useState(() => window.location.hash === LIST);
   const [viewing, setViewing] = useState<number | null>(null); // an older version
+  const [editing, setEditing] = useState(false);
   const [plan, setPlan] = useState<Plan | null>(null);
   const [steps, setSteps] = useState<Step[]>([]);
   const [versions, setVersions] = useState<Version[]>([]);
@@ -118,6 +120,7 @@ export function App() {
       const next = await work();
       window.history.replaceState(null, "", `#plan=${next.run_id}`);
       setViewing(null);
+      setEditing(false);
       setPlan(next);
       setRunId(next.run_id);
       setRound((count) => count + 1);
@@ -138,6 +141,7 @@ export function App() {
     setRunId(fromAddress());
     setListing(window.location.hash === LIST);
     setViewing(null);
+    setEditing(false);
     setPlan(null);
     setSteps([]);
     setVersions([]);
@@ -314,6 +318,26 @@ export function App() {
             <div className={working ? "stale" : undefined}>
               <PlanView plan={shown} t={t} language={language} />
             </div>
+          )}
+
+          {plan?.status === "waiting_approval" && shown?.itinerary?.data && !old && (
+            <>
+              <p className="actions">
+                <button type="button" className="quiet" onClick={() => setEditing(!editing)}>
+                  {editing ? t.editClose : t.editOpen}
+                </button>
+              </p>
+              {editing && (
+                <Editor
+                  key={shown.version}
+                  plan={shown}
+                  t={t}
+                  language={language}
+                  busy={busy}
+                  onDecide={(decision) => void attempt(() => decidePlan(plan.run_id, decision))}
+                />
+              )}
+            </>
           )}
 
           {plan?.status === "waiting_approval" && shown && !old && (

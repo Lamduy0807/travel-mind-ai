@@ -144,7 +144,7 @@ Added 2026-12-31 after trying the staging app. Done in the order listed.
 | T6.3 | Optional departure and return times, used to set the first and last day | Changing them changes the hours planned on those days | done |
 | T6.4 | Fill long gaps with nearby open places, or label them as free time; locate more places | The two-day Vũng Tàu trip has no unexplained long gap | done |
 | T6.5 | "My plans" page: list, reopen and delete your own plans and see their versions | Sign in, open an earlier plan without its link; another account cannot see it | done |
-| T6.6 | Edit the schedule directly: remove, move, reorder, change length, add a place | Each edit is recalculated and checked by code, and saved as a new version | todo |
+| T6.6 | Edit the schedule directly: remove, move, reorder, change length, add a place | Each edit is recalculated and checked by code, and saved as a new version | done |
 | T6.7 | Redesign the web app to look more professional, on phone and desktop, in both languages | You review screenshots of each screen and approve the look | todo |
 | T6.8 | Place photos from Wikimedia Commons with author and licence, matched by place name; otherwise an illustration by kind of place. Done together with T6.7 | A matching photo shows its credit; a doubtful or missing one shows an illustration, never an unrelated photo | todo |
 
@@ -169,6 +169,7 @@ Claude will ask each one when its task starts.
 | T6.2 | Own motorbike, rented, or the organizer chooses? Where does the fuel price come from? | Decided 2026-12-31: the organizer chooses own or rented; fuel and rent prices are entered by them, else missing; assume 2.5 L/100 km and 2 people per motorbike |
 | T6.3 | Is the return time when you get home, or when you leave the destination? | Decided 2026-12-31: when you leave the destination. For a flight or train the other time is the arrival; otherwise arrival is estimated from the road. Entered in the form or on the plan page |
 | T6.5 | Does "review" mean reopening past plans, or also rating and commenting on them? | Decided 2026-12-31: list, reopen and delete, and read older versions; no rating |
+| T6.6 | How are edits saved, where do added places come from, and are they limited? | Decided 2026-12-31: several edits saved once; places found earlier or typed (hours and fee stay missing); 30 edits, apart from the 5 changes |
 | T6.7 | Which visual style or reference? | Decided 2026-12-31: style B (travel, warm colours, imagery) from `docs/mockups/ui-styles.html` |
 | T6.8 | Where do photos come from? | Decided 2026-12-31: Wikimedia Commons and illustrations; no paid service or uploads for now. A trial found a matching photo, by file name, for 3 of 13 places |
 

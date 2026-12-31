@@ -245,7 +245,7 @@ def map_queries(name: str, destination: str) -> list[str]:
     return list(dict.fromkeys(f"{n}, {destination}" for n in names if n))
 
 
-def _flags(activity: Activity) -> Activity:
+def flagged(activity: Activity) -> Activity:
     flags = []
     if activity.opening_hours is None:
         flags.append(HOURS_UNKNOWN)
@@ -254,7 +254,7 @@ def _flags(activity: Activity) -> Activity:
     return activity.model_copy(update={"flags": tuple(flags)})
 
 
-def _facts(activity: Activity) -> list[Fact]:
+def activity_facts(activity: Activity) -> list[Fact]:
     facts = []
     if activity.location is not None:
         facts.append(
@@ -328,7 +328,7 @@ class ActivityAgent:
                 unlocated=tuple(unlocated),
                 rejected_listings=rejected,
             ),
-            facts=tuple(fact for a in (*located, *unlocated) for fact in _facts(a)),
+            facts=tuple(fact for a in (*located, *unlocated) for fact in activity_facts(a)),
             sources=tuple(sources.values()),
             warnings=tuple(dict.fromkeys(warnings)),
             execution_time_ms=round((time.perf_counter() - started) * 1000),
@@ -410,4 +410,4 @@ class ActivityAgent:
             warnings.append(f"map: {error}")
         done = {activity.name for activity in located}
         unlocated = [activity for activity in found if activity.name not in done]
-        return [_flags(a) for a in located], [_flags(a) for a in unlocated], sources
+        return [flagged(a) for a in located], [flagged(a) for a in unlocated], sources

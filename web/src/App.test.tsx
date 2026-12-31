@@ -469,3 +469,34 @@ test("does not keep loading when the list cannot be read", async () => {
   press("Thử lại");
   expect(await screen.findByText("Bạn chưa có kế hoạch nào.")).toBeTruthy();
 });
+
+test("arranges the schedule by hand and saves it as one edit", async () => {
+  window.history.replaceState(null, "", "#plan=abc");
+  const fetch = serve({
+    "GET /abc": [[200, planOf("waiting_approval", snapshot)]],
+    "GET /abc/versions": [[200, []]],
+    "POST /abc/decision": [[409, { detail: "at most 30 edits; approve or reject the plan" }]],
+  });
+  await open();
+
+  fireEvent.click(await screen.findByRole("button", { name: "Sửa lịch" }));
+  const save = () => screen.getByRole("button", { name: "Lưu lịch" }) as HTMLButtonElement;
+  expect(save().disabled).toBe(true); // nothing has changed yet
+  type("Số phút: Lake A", "45");
+  type("Hoặc gõ tên nơi khác, ngày 1", "Quán B");
+  fireEvent.click(screen.getAllByRole("button", { name: "Thêm" })[0]!);
+  press("Chuyển lên: Quán B");
+  press("Lưu lịch");
+
+  await screen.findByRole("alert");
+  expect(sent(fetch, "/api/v1/plans/abc/decision")).toEqual({
+    action: "edit",
+    remove: [],
+    days: [
+      [
+        { name: "Quán B", minutes: 60 },
+        { name: "Lake A", minutes: 45 },
+      ],
+    ],
+  });
+});

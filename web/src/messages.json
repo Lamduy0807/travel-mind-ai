@@ -119,6 +119,13 @@
   { "en": "^budget_per_person$", "vi": "ngân sách mỗi người" },
   { "en": "^transport_preference$", "vi": "phương tiện mong muốn" },
 
+  { "en": "^edited the schedule$", "vi": "đã sửa lịch" },
+  { "en": "^(.*) was not placed: (.*)$", "vi": "chưa xếp được $1: $2" },
+  { "en": "^(.*) can only be visited once$", "vi": "$1 chỉ được ghé một lần" },
+  { "en": "^(.*) was not found on the map near the destination$", "vi": "không tìm thấy $1 trên bản đồ gần điểm đến" },
+  { "en": "^the edit does not match the number of days$", "vi": "bản sửa không khớp số ngày của chuyến đi" },
+  { "en": "^editing stopped with (\\S+)$", "vi": "sửa lịch bị dừng do lỗi $1" },
+  { "en": "^at most (\\d+) edits; approve or reject the plan$", "vi": "chỉ được sửa tối đa $1 lần; hãy duyệt hoặc bỏ kế hoạch" },
   { "en": "^plan not found$", "vi": "không tìm thấy kế hoạch" },
   { "en": "^at most (\\d+) plans can be in progress at once$", "vi": "chỉ được có tối đa $1 kế hoạch đang xử lý cùng lúc" },
   { "en": "^the plan is no longer (\\S+)$", "vi": "kế hoạch đã chuyển sang trạng thái khác" },

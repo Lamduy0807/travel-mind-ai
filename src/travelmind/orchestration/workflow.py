@@ -19,7 +19,7 @@ from travelmind.contracts import TripRequirements
 from travelmind.db.itineraries import ItineraryStore
 from travelmind.llm import LLMClient, LLMError
 from travelmind.orchestration.graph import AGENTS, build_graph
-from travelmind.orchestration.replan import MAX_CHANGES, Action, Decision
+from travelmind.orchestration.replan import MAX_CHANGES, MAX_EDITS, Action, Decision
 from travelmind.orchestration.state import TravelState
 from travelmind.tools import SearchProvider
 from travelmind.tools.maps import MapProvider
@@ -119,6 +119,8 @@ class TripWorkflow:
                 return current
             if decision.action is Action.CHANGE and current.state.get("changes", 0) >= MAX_CHANGES:
                 raise WorkflowError(f"at most {MAX_CHANGES} changes; approve or reject the plan")
+            if decision.action is Action.EDIT and current.state.get("edits", 0) >= MAX_EDITS:
+                raise WorkflowError(f"at most {MAX_EDITS} edits; approve or reject the plan")
             step: Command[Any] = Command(resume=decision.model_dump(mode="json"))
             return await self._advance(run_id, step, pause_before, on_step)
         if decision is not None:

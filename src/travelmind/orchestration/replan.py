@@ -11,13 +11,23 @@ from travelmind.contracts.base import Contract, ShortText
 from travelmind.extraction import TripDraft
 from travelmind.motorbike import by_motorbike
 
-MAX_CHANGES = 5
+MAX_CHANGES = 5  # each asks a model, which costs money
+MAX_EDITS = 30  # edits by hand ask no model
+MAX_VISITS_PER_DAY = 12
 
 
 class Action(StrEnum):
     APPROVE = "approve"
     REJECT = "reject"
     CHANGE = "change"
+    EDIT = "edit"  # the organizer arranged the days themselves
+
+
+class PlannedVisit(Contract):
+    """An activity found earlier, or the name of another place to look up."""
+
+    name: ShortText
+    minutes: int = Field(ge=15, le=480)
 
 
 class Decision(Contract):
@@ -27,6 +37,8 @@ class Decision(Contract):
     motorbike: Motorbike | None = None  # prices for riding there
     departure_time: time | None = None
     return_time: time | None = None
+    # For an edit: every day of the trip, with its visits in the order wanted.
+    days: tuple[tuple[PlannedVisit, ...], ...] | None = Field(default=None, max_length=30)
 
     @model_validator(mode="after")
     def _change_says_what(self) -> Self:
@@ -37,6 +49,10 @@ class Decision(Contract):
                 "a change, and only a change, needs text or activities to remove"
                 " (or prices or times)"
             )
+        if (self.days is not None) is not (self.action is Action.EDIT):
+            raise ValueError("an edit, and only an edit, needs the days")
+        if self.days and any(len(day) > MAX_VISITS_PER_DAY for day in self.days):
+            raise ValueError(f"at most {MAX_VISITS_PER_DAY} visits a day")
         return self
 
 

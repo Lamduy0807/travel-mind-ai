@@ -26,7 +26,7 @@ from travelmind.freshness import mark_stale
 from travelmind.jobs.queue import JobQueue
 from travelmind.limits import PLAN_ESTIMATE
 from travelmind.orchestration import Action, Decision
-from travelmind.orchestration.replan import MAX_CHANGES
+from travelmind.orchestration.replan import MAX_CHANGES, MAX_EDITS
 
 # Each plan costs money, so only this many may be in progress at once.
 MAX_ACTIVE_PLANS = 3
@@ -245,18 +245,20 @@ async def decide(
     guard: Guard,
     log: Log,
 ) -> PlanOut:
-    """Approve, reject or change the version on offer."""
+    """Approve, reject, change or edit the version on offer."""
     job = await _own_job(jobs, user_id, run_id)
     if job.status is not JobStatus.WAITING_APPROVAL or job.snapshot is None:
         raise HTTPException(409, "there is no plan waiting for a decision")
     if body.action is Action.CHANGE and job.snapshot.get("changes", 0) >= MAX_CHANGES:
         raise HTTPException(409, f"at most {MAX_CHANGES} changes; approve or reject the plan")
+    if body.action is Action.EDIT and job.snapshot.get("edits", 0) >= MAX_EDITS:
+        raise HTTPException(409, f"at most {MAX_EDITS} edits; approve or reject the plan")
     command = {
         "type": "decision",
         "decision": body.model_dump(mode="json"),
         "expect": job.snapshot["version"],
     }
-    paid = guard if body.action is Action.CHANGE else None  # approving and rejecting are free
+    paid = guard if body.action is Action.CHANGE else None  # nothing else asks a model
     out = await _queue_more(jobs, queue, user_id, run_id, JobStatus.WAITING_APPROVAL, command, paid)
     await log.log(f"plan_{body.action.value}_asked", user_id, run_id)
     return out

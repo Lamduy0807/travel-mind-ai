@@ -45,7 +45,8 @@
         "enum": [
           "approve",
           "reject",
-          "change"
+          "change",
+          "edit"
         ],
         "title": "Action",
         "type": "string"
@@ -368,6 +369,24 @@
         "properties": {
           "action": {
             "$ref": "#/components/schemas/Action"
+          },
+          "days": {
+            "anyOf": [
+              {
+                "items": {
+                  "items": {
+                    "$ref": "#/components/schemas/PlannedVisit"
+                  },
+                  "type": "array"
+                },
+                "maxItems": 30,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Days"
           },
           "departure_time": {
             "anyOf": [
@@ -759,6 +778,30 @@
           "created_at"
         ],
         "title": "PlanSummary",
+        "type": "object"
+      },
+      "PlannedVisit": {
+        "additionalProperties": false,
+        "description": "An activity found earlier, or the name of another place to look up.",
+        "properties": {
+          "minutes": {
+            "maximum": 480.0,
+            "minimum": 15.0,
+            "title": "Minutes",
+            "type": "integer"
+          },
+          "name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "minutes"
+        ],
+        "title": "PlannedVisit",
         "type": "object"
       },
       "Previous": {
@@ -1748,7 +1791,7 @@
     },
     "/api/v1/plans/{run_id}/decision": {
       "post": {
-        "description": "Approve, reject or change the version on offer.",
+        "description": "Approve, reject, change or edit the version on offer.",
         "operationId": "decide_api_v1_plans__run_id__decision_post",
         "parameters": [
           {
