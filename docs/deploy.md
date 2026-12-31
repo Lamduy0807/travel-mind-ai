@@ -4,7 +4,8 @@ Your own computer runs everything with [deploy/compose.yaml](../deploy/compose.y
 the API, the worker, PostgreSQL, Redis and a daily backup. [Tailscale Funnel](https://tailscale.com/kb/1223/funnel)
 gives it a public HTTPS address. No server or domain is needed.
 
-**Status:** tried on the computer itself. Not yet opened through Funnel.
+**Status:** running since 2026-12-31. Opened through Funnel from a phone, and a backup of the real data
+was restored.
 
 **Know before you start:**
 
@@ -26,6 +27,7 @@ In PowerShell, in the project folder:
 ```powershell
 Copy-Item deploy/env.example deploy/.env
 notepad deploy/.env       # PUBLIC_HOST (the name above) and the three passwords
+# A random password, run once for each:  [guid]::NewGuid().ToString('N')
 docker compose -f deploy/compose.yaml up -d --build --wait
 docker compose -f deploy/compose.yaml exec api python scripts/user.py create you@example.com
 ```
@@ -97,5 +99,11 @@ On the computer itself (Windows with Docker), sending the requests Funnel would 
 - Load test with a fake worker: 3 plans done in 2.2 s; 250 reads, 25 at once: median 268 ms,
   95th percentile 613 ms, no errors.
 
-Not tried: access through Funnel itself, from another network. The load test says nothing about real
-plans, whose time is spent waiting for the model and searches.
+On the running app:
+
+- The owner opened the app through Funnel from a phone, and it worked.
+- A backup of the real data was restored into a temporary database. All 15 tables had the same number
+  of rows as the live database. The temporary database was then dropped.
+
+Not tried: a load test through Funnel, so its bandwidth limit is unknown. The load test above says
+nothing about real plans, whose time is spent waiting for the model and searches.
