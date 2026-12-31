@@ -1,6 +1,7 @@
 import { type FormEvent, type MouseEvent, useCallback, useEffect, useRef, useState } from "react";
 import {
   ApiError,
+  type Photo,
   type Plan,
   type Step,
   type Version,
@@ -8,6 +9,7 @@ import {
   decidePlan,
   deletePlan,
   getMe,
+  getPhotos,
   getPlan,
   getVersions,
   retryPlan,
@@ -47,6 +49,7 @@ export function App() {
   const [plan, setPlan] = useState<Plan | null>(null);
   const [steps, setSteps] = useState<Step[]>([]);
   const [versions, setVersions] = useState<Version[]>([]);
+  const [photos, setPhotos] = useState<Photo[]>([]);
   const [round, setRound] = useState(0); // grows each time the worker is given more to do
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -112,6 +115,23 @@ export function App() {
       () => void refresh(runId).catch(report),
     );
   }, [me, runId, round, refresh, report]);
+
+  // Asked for again only when the places change, as after an edit.
+  const places = [
+    ...(plan?.plan?.activities?.data?.activities ?? []),
+    ...(plan?.plan?.activities?.data?.unlocated ?? []),
+  ]
+    .map((one) => one.name)
+    .join("\n");
+  useEffect(() => {
+    setPhotos([]);
+    if (!runId || !places) return;
+    let current = true;
+    void getPhotos(runId).then((found) => current && setPhotos(found));
+    return () => {
+      current = false;
+    };
+  }, [runId, places]);
 
   async function attempt(work: () => Promise<Plan>) {
     setBusy(true);
@@ -312,11 +332,11 @@ export function App() {
               </button>
             </p>
           )}
-          {old && <PlanView plan={old.content} t={t} language={language} />}
+          {old && <PlanView plan={old.content} t={t} language={language} photos={photos} />}
 
           {plan && shown && !old && (
             <div className={working ? "stale" : undefined}>
-              <PlanView plan={shown} t={t} language={language} />
+              <PlanView plan={shown} t={t} language={language} photos={photos} />
             </div>
           )}
 

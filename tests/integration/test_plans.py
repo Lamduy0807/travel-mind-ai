@@ -4,11 +4,12 @@ import asyncio
 import json
 import uuid
 from collections.abc import Iterator
-from datetime import date
+from datetime import UTC, date, datetime
 from typing import Any
 
 import pytest
 from alembic import command
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from redis.asyncio import Redis
 from sqlalchemy import URL
@@ -20,7 +21,7 @@ from tests.integration.test_database import alembic_config
 from tests.integration.test_workflow import RoutedLLM
 from travelmind.api.app import create_app
 from travelmind.api.dependencies import get_today, get_user_id
-from travelmind.api.plans import get_queue
+from travelmind.api.plans import get_photos, get_queue
 from travelmind.config import LOCAL_USER
 from travelmind.db.itineraries import ItineraryStore
 from travelmind.db.jobs import Job, JobStatus, JobStore
@@ -32,6 +33,7 @@ from travelmind.jobs.worker import serve
 from travelmind.llm import LLMError
 from travelmind.orchestration import TripWorkflow, open_checkpointer
 from travelmind.runtime import run
+from travelmind.tools.photos import Candidate
 
 PLANS = "/api/v1/plans"
 TODAY = date(2026, 12, 1)
@@ -53,7 +55,8 @@ class Queue:
 
 
 class Harness:
-    def __init__(self, http: TestClient, url: URL, queue: Queue) -> None:
+    def __init__(self, http: TestClient, url: URL, queue: Queue, app: FastAPI) -> None:
+        self.app = app
         self.http = http
         self.url = url
         self.queue = queue
@@ -122,7 +125,7 @@ def plans(empty_database: URL) -> Iterator[Harness]:
     app.dependency_overrides[get_user_id] = lambda: LOCAL_USER  # signing in: test_auth.py
     app.dependency_overrides[get_queue] = lambda: queue
     with TestClient(app, base_url="http://localhost") as http:
-        yield Harness(http, empty_database, queue)
+        yield Harness(http, empty_database, queue, app)
 
 
 def test_starting_returns_at_once_and_the_worker_does_the_work(plans: Harness) -> None:
@@ -301,3 +304,35 @@ def test_the_list_says_where_each_plan_goes_once_it_is_planned(plans: Harness) -
     assert (listed["version"], listed["version_status"]) == (1, "draft")
     assert plans.http.delete(f"{PLANS}/{run_id}").status_code == 204
     assert plans.http.get(PLANS).json() == []
+
+
+class OnePicture:
+    def __init__(self) -> None:
+        self.queries: list[str] = []
+
+    async def search(self, query: str) -> list[Candidate]:
+        self.queries.append(query)
+        return [
+            Candidate(
+                title="Example Lake, Example Town.jpg",
+                about="",
+                url="https://upload.wikimedia.org/a.jpg",
+                page_url="https://commons.wikimedia.org/wiki/File:a.jpg",
+                author="Someone",
+                license="CC BY 4.0",
+                retrieved_at=datetime(2026, 12, 1, tzinfo=UTC),
+            )
+        ]
+
+
+def test_pictures_come_only_for_places_they_show(plans: Harness) -> None:
+    source = OnePicture()
+    plans.app.dependency_overrides[get_photos] = lambda: source
+    run_id = plans.start()
+    assert plans.http.get(f"{PLANS}/{run_id}/photos").json() == []  # nothing planned yet
+    plans.work(run_id)
+
+    [picture] = plans.http.get(f"{PLANS}/{run_id}/photos").json()
+
+    assert (picture["name"], picture["license"]) == ("Example Lake", "CC BY 4.0")
+    assert all("Example" in query for query in source.queries)

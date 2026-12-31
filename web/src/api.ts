@@ -69,6 +69,15 @@ export interface Activity {
   flags: string[];
 }
 
+export interface Photo {
+  name: string;
+  url: string;
+  page_url: string;
+  author: string | null;
+  license: string;
+  retrieved_at: string;
+}
+
 export interface ScheduleItem {
   kind: "activity" | "meal" | "free";
   name: string;
@@ -282,4 +291,14 @@ export function watchPlan(runId: string, onStep: (step: Step) => void, onEnd: ()
     if (stream.readyState === EventSource.CLOSED) onEnd();
   });
   return () => stream.close();
+}
+
+/** Pictures of the plan's places. A plan reads fine without them, so a failure gives none. */
+export async function getPhotos(runId: string): Promise<Photo[]> {
+  try {
+    const found = await (await request(`/plans/${encodeURIComponent(runId)}/photos`)).json();
+    return Array.isArray(found) ? found : [];
+  } catch {
+    return [];
+  }
 }

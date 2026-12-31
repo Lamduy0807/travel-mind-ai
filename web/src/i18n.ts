@@ -226,6 +226,10 @@ const vi = {
   cost: "Chi phí lập kế hoạch",
   failed: "Không thực hiện được",
   credit: "Dữ liệu bản đồ © những người đóng góp OpenStreetMap",
+  photoBy: (author: string | null, license: string) =>
+    `Ảnh: ${author ? `${author} · ` : ""}${license}`,
+  drawing: "Hình minh hoạ",
+  ownPhotos: "Ảnh trang trí từ Wikimedia Commons, đã cắt cho vừa khung:",
   status: {
     verified: "đã xác minh",
     estimated: "chưa kiểm chứng",
@@ -460,6 +464,10 @@ const en: typeof vi = {
   cost: "Planning cost",
   failed: "That did not work",
   credit: "Map data © OpenStreetMap contributors",
+  photoBy: (author: string | null, license: string) =>
+    `Photo: ${author ? `${author} · ` : ""}${license}`,
+  drawing: "Drawing",
+  ownPhotos: "Page photos from Wikimedia Commons, cropped to fit:",
   status: {
     verified: "verified",
     estimated: "unverified",

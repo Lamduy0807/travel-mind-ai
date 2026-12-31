@@ -8,3 +8,5 @@
 - Show every fact with its status and a link to its source.
 - Never render server or web page text as HTML.
 - Colours are the purple palette in `src/styles.css`.
+- The page's own photos are listed with their authors in `src/photos.ts`.
+- A place shows a credited Wikimedia Commons photo or a drawing labelled as one (`src/Picture.tsx`).

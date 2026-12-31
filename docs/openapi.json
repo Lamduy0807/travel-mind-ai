@@ -639,6 +639,53 @@
         "title": "Motorbike",
         "type": "object"
       },
+      "PhotoOut": {
+        "description": "A picture of one place, with what its licence asks to be shown.",
+        "properties": {
+          "author": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Author"
+          },
+          "license": {
+            "title": "License",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "page_url": {
+            "title": "Page Url",
+            "type": "string"
+          },
+          "retrieved_at": {
+            "format": "date-time",
+            "title": "Retrieved At",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "url",
+          "page_url",
+          "author",
+          "license",
+          "retrieved_at"
+        ],
+        "title": "PhotoOut",
+        "type": "object"
+      },
       "PlanOut": {
         "properties": {
           "cost_usd": {
@@ -1886,6 +1933,50 @@
           }
         },
         "summary": "Events"
+      }
+    },
+    "/api/v1/plans/{run_id}/photos": {
+      "get": {
+        "description": "Pictures for the plan's places. Only their names and the destination are sent out.\n\nA place with no picture that clearly shows it is left out.",
+        "operationId": "photos_api_v1_plans__run_id__photos_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PhotoOut"
+                  },
+                  "title": "Response Photos Api V1 Plans  Run Id  Photos Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Photos"
       }
     },
     "/api/v1/plans/{run_id}/retry": {

@@ -27,10 +27,14 @@ from travelmind.jobs.queue import JobQueue
 from travelmind.limits import PLAN_ESTIMATE
 from travelmind.orchestration import Action, Decision
 from travelmind.orchestration.replan import MAX_CHANGES, MAX_EDITS
+from travelmind.photos import PhotoSource, find_photo
+from travelmind.tools.http import ProviderError
 
 # Each plan costs money, so only this many may be in progress at once.
 MAX_ACTIVE_PLANS = 3
 POLL_SECONDS = 1.0
+MAX_PHOTO_PLACES = 20
+PHOTO_SECONDS = 40  # what was found by then is kept, and the rest is cached next time
 MAX_LISTED = 50  # the newest ones; older plans still open from their address
 MAX_STREAM_SECONDS = 900  # the browser reconnects and continues from the last event
 
@@ -80,6 +84,17 @@ class PlanSummary(BaseModel):
     version_status: str | None = None
 
 
+class PhotoOut(BaseModel):
+    """A picture of one place, with what its licence asks to be shown."""
+
+    name: str
+    url: str
+    page_url: str
+    author: str | None
+    license: str
+    retrieved_at: datetime
+
+
 class VersionOut(BaseModel):
     version: int
     status: str
@@ -102,6 +117,12 @@ def get_itineraries(request: Request) -> ItineraryStore:
     return store
 
 
+def get_photos(request: Request) -> PhotoSource:
+    photos: PhotoSource = request.app.state.photos
+    return photos
+
+
+Photos = Annotated[PhotoSource, Depends(get_photos)]
 Jobs = Annotated[JobStore, Depends(get_jobs)]
 Queue = Annotated[JobQueue, Depends(get_queue)]
 Itineraries = Annotated[ItineraryStore, Depends(get_itineraries)]
@@ -293,6 +314,43 @@ async def versions(
         VersionOut(**vars(v) | {"content": mark_stale(v.content, now=now)})
         for v in await store.versions(user_id, run_id)
     ]
+
+
+def _places(snapshot: dict[str, Any]) -> tuple[list[str], str]:
+    data = (snapshot.get("activities") or {}).get("data") or {}
+    found = [*data.get("activities", []), *data.get("unlocated", [])]
+    destination = (snapshot.get("requirements") or {}).get("destination")
+    names = list(dict.fromkeys(a["name"] for a in found))[:MAX_PHOTO_PLACES]
+    return (names, destination) if destination else ([], "")
+
+
+@router.get("/{run_id}/photos", response_model=list[PhotoOut])
+async def photos(run_id: str, jobs: Jobs, source: Photos, user_id: UserId) -> list[PhotoOut]:
+    """Pictures for the plan's places. Only their names and the destination are sent out.
+
+    A place with no picture that clearly shows it is left out.
+    """
+    job = await _own_job(jobs, user_id, run_id)
+    names, destination = _places(job.snapshot or {})
+    found: list[PhotoOut] = []
+    try:
+        async with asyncio.timeout(PHOTO_SECONDS):
+            for name in names:
+                picture = await find_photo(source, name, destination)
+                if picture:
+                    found.append(
+                        PhotoOut(
+                            name=name,
+                            url=str(picture.url),
+                            page_url=str(picture.page_url),
+                            author=picture.author,
+                            license=picture.license,
+                            retrieved_at=picture.retrieved_at,
+                        )
+                    )
+    except (TimeoutError, ProviderError) as error:  # the plan is fine without pictures
+        logger.warning("pictures: %s", type(error).__name__)
+    return found
 
 
 def _sse(event: str, data: dict[str, Any], event_id: int | None = None) -> str:

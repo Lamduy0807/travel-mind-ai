@@ -1,10 +1,12 @@
 import type { Words } from "./i18n";
 import { Logo } from "./Logo";
+import { PHOTOS } from "./photos";
 
 const LINKS = [
   ["OpenStreetMap", "https://www.openstreetmap.org/copyright"],
   ["Nominatim", "https://nominatim.org/"],
   ["OSRM", "https://project-osrm.org/"],
+  ["Wikimedia Commons", "https://commons.wikimedia.org/"],
 ] as const;
 
 export function Footer({ t, onLanguage }: { t: Words; onLanguage: () => void }) {
@@ -45,6 +47,14 @@ export function Footer({ t, onLanguage }: { t: Words; onLanguage: () => void }) 
           </ul>
         </section>
       </div>
+      <p className="wrap credits">
+        {t.ownPhotos}{" "}
+        {Object.entries(PHOTOS).map(([name, photo]) => (
+          <a key={name} href={photo.page} target="_blank" rel="noopener noreferrer">
+            {photo.author} ({photo.license})
+          </a>
+        ))}
+      </p>
       <div className="wrap legal">
         <Logo />
         <p>

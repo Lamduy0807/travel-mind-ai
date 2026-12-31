@@ -1,7 +1,7 @@
 import { type FormEvent, useRef, useState } from "react";
-import { Art, type Scene } from "./Art";
 import type { Words } from "./i18n";
 import { isMotorbike, motorbikeInput, MotorbikePrices, NO_MOTORBIKE } from "./Motorbike";
+import { PHOTOS, type Scene } from "./photos";
 import { NO_TIMES, Times, timesInput } from "./Times";
 
 export type TripInput = { text: string } | { requirements: unknown };
@@ -230,7 +230,7 @@ export function TripForm({
         <div className="places">
           {t.places.map((place) => (
             <button key={place.scene} type="button" onClick={() => pick(place.name)}>
-              <Art scene={place.scene as Scene} />
+              <img src={PHOTOS[place.scene as Scene].src} alt="" />
               <span>
                 <strong>{place.name}</strong>
                 <small>{place.note}</small>

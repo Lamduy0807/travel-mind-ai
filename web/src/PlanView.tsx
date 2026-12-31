@@ -1,14 +1,15 @@
-import type { Activity, Budget, Fact, Requirements, Snapshot } from "./api";
+import type { Activity, Budget, Fact, Photo, Requirements, Snapshot } from "./api";
 import { Badge, Cited } from "./Evidence";
 import { amount, clock, day, range } from "./format";
 import type { Language, Words } from "./i18n";
 import { isMotorbike } from "./Motorbike";
+import { Picture } from "./Picture";
 import { isTimetabled } from "./Times";
 import { translate } from "./translate";
 
 type Props = { plan: Snapshot; t: Words; language: Language };
 
-export function PlanView({ plan, t, language }: Props) {
+export function PlanView({ plan, t, language, photos }: Props & { photos: Photo[] }) {
   const warnings = [
     ...new Set([...(plan.warnings ?? []), ...(plan.budget?.warnings ?? [])]),
   ];
@@ -27,7 +28,7 @@ export function PlanView({ plan, t, language }: Props) {
           </ul>
         </section>
       )}
-      <Itinerary plan={plan} t={t} language={language} />
+      <Itinerary plan={plan} t={t} language={language} photos={photos} />
       {plan.budget && <BudgetTable plan={plan} budget={plan.budget} t={t} language={language} />}
       <Options plan={plan} t={t} language={language} />
     </>
@@ -66,7 +67,7 @@ function TripSummary({
   }
   if (trip.return_time) rows.push([t.returnTime, clock(trip.return_time)]);
   return (
-    <section className="card">
+    <section className="card trip">
       <h2>{t.trip}</h2>
       <dl>
         {rows.map(([name, value]) => (
@@ -80,7 +81,7 @@ function TripSummary({
   );
 }
 
-function Itinerary({ plan, t, language }: Props) {
+function Itinerary({ plan, t, language, photos }: Props & { photos: Photo[] }) {
   const data = plan.itinerary?.data;
   if (!data) return null;
   const activities = plan.activities?.data?.activities ?? [];
@@ -134,6 +135,13 @@ function Itinerary({ plan, t, language }: Props) {
                     ))}
                     {activity && <Details activity={activity} from={sources} t={t} language={language} />}
                   </div>
+                  {item.kind === "activity" && (
+                    <Picture
+                      name={item.name}
+                      photo={photos.find((photo) => photo.name === item.name)}
+                      t={t}
+                    />
+                  )}
                 </li>
               );
             })}

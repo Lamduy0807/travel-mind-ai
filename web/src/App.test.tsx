@@ -500,3 +500,29 @@ test("arranges the schedule by hand and saves it as one edit", async () => {
     ],
   });
 });
+
+test("credits a place's photo, and labels the drawing shown without one", async () => {
+  const photo = {
+    name: "Lake A",
+    url: "https://upload.wikimedia.org/a.jpg",
+    page_url: "https://commons.wikimedia.org/wiki/File:a.jpg",
+    author: "Someone",
+    license: "CC BY 4.0",
+    retrieved_at: "2026-12-01T00:00:00Z",
+  };
+  window.history.replaceState(null, "", "#plan=abc");
+  serve({
+    "GET /abc": [[200, planOf("waiting_approval", snapshot)]],
+    "GET /abc/versions": [[200, []]],
+    "GET /abc/photos": [[200, [photo]]],
+  });
+  await open();
+
+  const credit = await screen.findByRole("link", { name: "Ảnh: Someone · CC BY 4.0" });
+  expect(credit.getAttribute("href")).toBe(photo.page_url);
+  expect(screen.getByRole("img", { name: "Lake A" }).getAttribute("src")).toBe(photo.url);
+
+  // A picture that does not load gives way to the drawing.
+  fireEvent.error(screen.getByRole("img", { name: "Lake A" }));
+  expect(screen.getByText("Hình minh hoạ")).toBeTruthy();
+});
