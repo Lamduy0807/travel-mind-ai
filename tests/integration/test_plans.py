@@ -288,3 +288,16 @@ def test_a_job_travels_through_redis_to_the_worker(plans: Harness) -> None:
             await engine.dispose()
 
     assert run(main()) == "waiting_approval"
+
+
+def test_the_list_says_where_each_plan_goes_once_it_is_planned(plans: Harness) -> None:
+    run_id = plans.start()
+    plans.work(run_id)
+
+    [listed] = plans.http.get(PLANS).json()
+
+    assert (listed["run_id"], listed["status"]) == (run_id, "waiting_approval")
+    assert (listed["destination"], listed["duration_days"]) == ("Example Town", 3)
+    assert (listed["version"], listed["version_status"]) == (1, "draft")
+    assert plans.http.delete(f"{PLANS}/{run_id}").status_code == 204
+    assert plans.http.get(PLANS).json() == []

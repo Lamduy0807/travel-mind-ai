@@ -407,3 +407,65 @@ test("deletes a plan only after a second press", async () => {
   expect(deletions()).toHaveLength(1);
   expect(screen.queryByText("tiến trình liên tục dừng trước khi xong")).toBeNull();
 });
+
+test("lists your plans and opens one", async () => {
+  window.history.replaceState(null, "", "#plans");
+  const listed = {
+    run_id: "abc",
+    status: "done",
+    created_at: "2026-12-01T00:00:00Z",
+    origin: "TP.HCM",
+    destination: "Đà Lạt",
+    start_date: "2027-01-15",
+    duration_days: 2,
+    version: 1,
+    version_status: "approved",
+  };
+  serve({
+    "GET ": [[200, [listed]]],
+    "GET /abc": [[200, planOf("done", snapshot)]],
+    "GET /abc/versions": [[200, []]],
+  });
+  await open();
+
+  fireEvent.click(await screen.findByRole("button", { name: "TP.HCM → Đà Lạt" }));
+
+  expect(window.location.hash).toBe("#plan=abc");
+  expect(await screen.findByRole("heading", { name: "Lịch trình" })).toBeTruthy();
+});
+
+test("shows an older version without offering a decision on it", async () => {
+  window.history.replaceState(null, "", "#plan=abc");
+  const earlier = { ...snapshot, warnings: ["an earlier warning"] };
+  serve({
+    "GET /abc": [[200, planOf("waiting_approval", { ...snapshot, version: 2 })]],
+    "GET /abc/versions": [
+      [
+        200,
+        [
+          { version: 1, status: "draft", change: null, content: earlier },
+          { version: 2, status: "draft", change: null, content: snapshot },
+        ],
+      ],
+    ],
+  });
+  await open();
+
+  fireEvent.click(await screen.findByRole("button", { name: "Xem" }));
+
+  expect(screen.getByText("an earlier warning")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Yêu cầu thay đổi" })).toBeNull();
+  press("Về bản mới nhất");
+  expect(screen.queryByText("an earlier warning")).toBeNull();
+});
+
+test("does not keep loading when the list cannot be read", async () => {
+  window.history.replaceState(null, "", "#plans");
+  serve({ "GET ": [[405, { detail: "Method Not Allowed" }], [200, []]] });
+  await open();
+
+  expect((await screen.findByRole("alert")).textContent).toContain("Method Not Allowed");
+  expect(screen.queryByText("Đang tải…")).toBeNull();
+  press("Thử lại");
+  expect(await screen.findByText("Bạn chưa có kế hoạch nào.")).toBeTruthy();
+});

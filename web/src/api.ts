@@ -166,6 +166,19 @@ export interface Version {
   version: number;
   status: "draft" | "approved" | "rejected";
   change: string | null;
+  content: Snapshot;
+}
+
+export interface PlanSummary {
+  run_id: string;
+  status: PlanStatus;
+  created_at: string;
+  origin: string | null;
+  destination: string | null;
+  start_date: string | null;
+  duration_days: number | null;
+  version: number | null;
+  version_status: "draft" | "approved" | "rejected" | null;
 }
 
 export interface Step {
@@ -234,6 +247,7 @@ export const startPlan = (
   input: { text: string } | { requirements: unknown },
   language: string,
 ) => call<Plan>("", { ...input, language });
+export const listPlans = () => call<PlanSummary[]>("");
 export const getPlan = (runId: string) => call<Plan>(id(runId));
 export const answerPlan = (runId: string, answer: string) =>
   call<Plan>(`${id(runId)}/answer`, { answer });

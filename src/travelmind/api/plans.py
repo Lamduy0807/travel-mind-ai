@@ -31,6 +31,7 @@ from travelmind.orchestration.replan import MAX_CHANGES
 # Each plan costs money, so only this many may be in progress at once.
 MAX_ACTIVE_PLANS = 3
 POLL_SECONDS = 1.0
+MAX_LISTED = 50  # the newest ones; older plans still open from their address
 MAX_STREAM_SECONDS = 900  # the browser reconnects and continues from the last event
 
 logger = logging.getLogger(__name__)
@@ -65,6 +66,18 @@ class PlanOut(BaseModel):
     error: str | None = None
     cost_usd: Decimal | None = None
     plan: dict[str, Any] | None = None  # question, requirements, itinerary, budget, warnings
+
+
+class PlanSummary(BaseModel):
+    run_id: str
+    status: JobStatus
+    created_at: datetime
+    origin: str | None = None  # not known until the request has been read
+    destination: str | None = None
+    start_date: date | None = None
+    duration_days: int | None = None
+    version: int | None = None
+    version_status: str | None = None
 
 
 class VersionOut(BaseModel):
@@ -173,6 +186,28 @@ async def start_plan(
     await log.log("plan_started", user_id, run_id)
     await _send(queue, run_id)
     return _out(await _own_job(jobs, user_id, run_id))
+
+
+@router.get("", response_model=list[PlanSummary])
+async def list_plans(jobs: Jobs, user_id: UserId) -> list[PlanSummary]:
+    """Your own plans, newest first."""
+    found = []
+    for plan in await jobs.recent(user_id, limit=MAX_LISTED):
+        trip = plan.requirements or {}
+        found.append(
+            PlanSummary(
+                run_id=plan.run_id,
+                status=plan.status,
+                created_at=plan.created_at,
+                origin=trip.get("origin"),
+                destination=trip.get("destination"),
+                start_date=trip.get("start_date"),
+                duration_days=trip.get("duration_days"),
+                version=plan.version,
+                version_status=plan.version_status,
+            )
+        )
+    return found
 
 
 @router.get("/{run_id}", response_model=PlanOut)

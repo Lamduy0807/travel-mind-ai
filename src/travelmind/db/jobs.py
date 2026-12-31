@@ -2,7 +2,7 @@
 
 import uuid
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 from decimal import Decimal
 from enum import StrEnum
 from typing import Any
@@ -40,6 +40,18 @@ class Job:
     error: str | None
     attempts: int
     cost_usd: Decimal | None
+
+
+@dataclass(frozen=True)
+class Listed:
+    """What a list shows of one plan: not the words asked, nor the whole result."""
+
+    run_id: str
+    status: JobStatus
+    created_at: datetime
+    requirements: dict[str, Any] | None
+    version: int | None
+    version_status: str | None
 
 
 @dataclass(frozen=True)
@@ -85,6 +97,35 @@ class JobStore:
         async with self._engine.connect() as db:
             row = (await db.execute(query)).first()
         return _job(row) if row else None
+
+    async def recent(self, user_id: uuid.UUID, *, limit: int) -> list[Listed]:
+        """The user's own plans, newest first."""
+        query = (
+            select(
+                PlanJob.run_id,
+                PlanJob.status,
+                PlanJob.created_at,
+                PlanJob.snapshot["requirements"].label("requirements"),
+                PlanJob.snapshot["version"].label("version"),
+                PlanJob.snapshot["version_status"].label("version_status"),
+            )
+            .where(PlanJob.user_id == user_id)
+            .order_by(PlanJob.created_at.desc(), PlanJob.run_id)
+            .limit(limit)
+        )
+        async with self._engine.connect() as db:
+            rows = (await db.execute(query)).all()
+        return [
+            Listed(
+                run_id=r.run_id,
+                status=JobStatus(r.status),
+                created_at=r.created_at,
+                requirements=r.requirements,
+                version=r.version,
+                version_status=r.version_status,
+            )
+            for r in rows
+        ]
 
     async def active_count(self, user_id: uuid.UUID) -> int:
         query = select(func.count()).where(PlanJob.user_id == user_id, PlanJob.status.in_(ACTIVE))
