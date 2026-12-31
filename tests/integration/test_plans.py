@@ -134,6 +134,9 @@ def test_starting_returns_at_once_and_the_worker_does_the_work(plans: Harness) -
     assert shown["status"] == "waiting_approval"
     assert shown["plan"]["version"] == 1
     assert shown["plan"]["itinerary"]["data"]["days"]
+    # The page shows every fact with its source, so each result comes with its own list.
+    for name in ("research", "transport", "accommodation", "activities"):
+        assert shown["plan"][name]["sources"], name
 
 
 def test_each_step_can_be_watched_and_resumed_from_an_event(plans: Harness) -> None:

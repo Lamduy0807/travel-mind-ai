@@ -3,12 +3,13 @@
 import asyncio
 import uuid
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 from datetime import date
 from typing import Any
 
 import pytest
 from alembic import command
-from pydantic import BaseModel
+from pydantic import BaseModel, HttpUrl
 from sqlalchemy import URL
 
 from tests.integration.test_database import alembic_config
@@ -65,6 +66,20 @@ class RoutedLLM(FakeLLMClient):
     @property
     def purposes(self) -> list[str]:
         return sorted(request.purpose for request in self.requests)
+
+
+class NewPages:
+    """Each search finds the made-up text on a page not seen before."""
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    async def search(self, query: str, *, max_searches: int = 2) -> SearchResult:
+        result = await demo_search().search(query)
+        self.calls += 1
+        url = HttpUrl(f"https://example.com/{self.calls}")
+        source = result.sources[0].model_copy(update={"url": url})
+        return replace(result, sources=(source,))
 
 
 class DownSearch:
@@ -198,7 +213,8 @@ def test_an_over_budget_plan_is_sent_back_and_then_stops(empty_database: URL) ->
         assert outcome.state["budget"]["verdict"] == "over_budget"
         assert any("over budget by at least" in w for w in outcome.state["warnings"])
         ids = [s["id"] for s in outcome.state["accommodation"]["sources"]]
-        assert ids == ["s1", "c0r1-s1"]
+        assert ids == ["s1"]  # the second look found the same page, so nothing is repeated
+        assert len(outcome.state["accommodation"]["data"]["stays"]) == 1
 
     scenario(empty_database, body)
 
@@ -357,7 +373,7 @@ def test_changes_to_an_over_budget_plan_do_not_repeat_or_clash(empty_database: U
         nothing = dict.fromkeys(draft().model_dump()) | {"language": "vi"}
         money = {"budget_basis": "per_person", "currency": "VND"}
         llm = RoutedLLM(nothing | money | {"budget_max": 600_000})
-        workflow = make(llm)
+        workflow = make(llm, NewPages())
         tight = TripRequirements.model_validate(
             TRIP.model_dump() | {"budget_per_person": {"maximum": 500_000, "currency": "VND"}}
         )
@@ -374,7 +390,8 @@ def test_changes_to_an_over_budget_plan_do_not_repeat_or_clash(empty_database: U
         )
         assert again.awaiting_version == 3
         ids = [s["id"] for s in again.state["accommodation"]["sources"]]
-        assert ids == ["s1", "c0r1-s1", "c2r1-s1"]
+        assert len(ids) == len(set(ids))
+        assert {i.split("-")[0] for i in ids if "-" in i} == {"c0r1", "c2r1"}
 
     scenario(empty_database, body)
 
