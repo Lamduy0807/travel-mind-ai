@@ -1,1 +1,1 @@
-"""Persistence. Only the API layer uses it; agents never touch the database."""
+"""Persistence. The API and the orchestrator use it; agents never touch the database."""

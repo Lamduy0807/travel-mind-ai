@@ -1,6 +1,7 @@
 """Start and resume planning runs. Each finished step is saved under the run id."""
 
 import asyncio
+import uuid
 from collections.abc import AsyncIterator, Collection, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
@@ -13,9 +14,12 @@ from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from langgraph.types import Command
 from sqlalchemy import URL
 
+from travelmind.config import LOCAL_USER
 from travelmind.contracts import TripRequirements
+from travelmind.db.itineraries import ItineraryStore
 from travelmind.llm import LLMClient, LLMError
 from travelmind.orchestration.graph import AGENTS, build_graph
+from travelmind.orchestration.replan import MAX_CHANGES, Action, Decision
 from travelmind.orchestration.state import TravelState
 from travelmind.tools import SearchProvider
 from travelmind.tools.maps import MapProvider
@@ -34,6 +38,8 @@ class WorkflowOutcome:
     next_step: str | None
     # Set when the run waits for the user to answer.
     question: str | None = None
+    # Set when a saved version waits to be approved, rejected or changed.
+    awaiting_version: int | None = None
 
 
 @asynccontextmanager
@@ -53,13 +59,16 @@ class TripWorkflow:
         maps: MapProvider,
         checkpointer: BaseCheckpointSaver[Any],
         *,
+        store: ItineraryStore,
+        user_id: uuid.UUID = LOCAL_USER,
         disabled: Collection[str] = (),
         timeout_seconds: float = TIMEOUT_SECONDS,
     ) -> None:
         unknown = set(disabled) - set(AGENTS)
         if unknown:
             raise WorkflowError(f"unknown agent(s): {', '.join(sorted(unknown))}")
-        self._graph = build_graph(llm, search, maps, checkpointer, disabled=disabled)
+        self._graph = build_graph(llm, search, maps, checkpointer, store=store, disabled=disabled)
+        self._user_id = str(user_id)
         self._timeout = timeout_seconds
 
     async def start(
@@ -76,7 +85,11 @@ class TripWorkflow:
             raise WorkflowError("give exactly one of text or requirements")
         if (await self._graph.aget_state(_config(run_id))).values:
             raise WorkflowError(f"run {run_id} already exists; resume it instead")
-        state: TravelState = {"today": today.isoformat(), "language": language}
+        state: TravelState = {
+            "user_id": self._user_id,
+            "today": today.isoformat(),
+            "language": language,
+        }
         if requirements is not None:
             state["requirements"] = requirements.model_dump(mode="json")
         else:
@@ -85,9 +98,25 @@ class TripWorkflow:
         return await self._advance(run_id, state, pause_before)
 
     async def resume(
-        self, run_id: str, *, answer: str | None = None, pause_before: Sequence[str] = ()
+        self,
+        run_id: str,
+        *,
+        answer: str | None = None,
+        decision: Decision | None = None,
+        pause_before: Sequence[str] = (),
     ) -> WorkflowOutcome:
         current = await self.outcome(run_id)
+        if current.awaiting_version is not None:
+            if answer is not None:
+                raise WorkflowError("this run is waiting for a decision, not an answer")
+            if decision is None:
+                return current
+            if decision.action is Action.CHANGE and current.state.get("changes", 0) >= MAX_CHANGES:
+                raise WorkflowError(f"at most {MAX_CHANGES} changes; approve or reject the plan")
+            step: Command[Any] = Command(resume=decision.model_dump(mode="json"))
+            return await self._advance(run_id, step, pause_before)
+        if decision is not None:
+            raise WorkflowError("there is no plan waiting for a decision")
         if current.question is not None:
             if answer is None:
                 return current  # still waiting; nothing to run
@@ -100,13 +129,17 @@ class TripWorkflow:
 
     async def outcome(self, run_id: str) -> WorkflowOutcome:
         snapshot = await self._graph.aget_state(_config(run_id))
-        if not snapshot.values:
+        # Someone else's run is reported the same way as one that does not exist.
+        if not snapshot.values or snapshot.values.get("user_id") != self._user_id:
             raise WorkflowError(f"unknown run {run_id}")
-        questions = [i.value for task in snapshot.tasks for i in task.interrupts]
+        waiting = [i.value for task in snapshot.tasks for i in task.interrupts]
+        questions = [value for value in waiting if isinstance(value, str)]
+        versions = [value["version"] for value in waiting if isinstance(value, dict)]
         return WorkflowOutcome(
             state=cast(TravelState, snapshot.values),
             next_step=snapshot.next[0] if snapshot.next else None,
-            question=str(questions[0]) if questions else None,
+            question=questions[0] if questions else None,
+            awaiting_version=versions[0] if versions else None,
         )
 
     async def _advance(
@@ -128,4 +161,4 @@ class TripWorkflow:
 
 
 def _config(run_id: str) -> RunnableConfig:
-    return {"configurable": {"thread_id": run_id}, "recursion_limit": 20}
+    return {"configurable": {"thread_id": run_id}, "recursion_limit": 60}

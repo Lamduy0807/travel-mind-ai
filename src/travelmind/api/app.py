@@ -28,7 +28,7 @@ from travelmind.api.schemas import (
     SourceOut,
     TripOut,
 )
-from travelmind.config import Settings
+from travelmind.config import LOCAL_USER, Settings
 from travelmind.contracts import TripRequirements
 from travelmind.db.models import AgentRun, SourceRow, Trip
 from travelmind.extraction import Extraction, extract_requirements
@@ -37,7 +37,6 @@ from travelmind.tools import ClaudeWebSearch, SearchProvider
 
 VIETNAM = timezone(timedelta(hours=7))
 # Everything belongs to this user until login exists.
-LOCAL_USER = uuid.UUID("00000000-0000-0000-0000-000000000001")
 
 
 @dataclass

@@ -1,19 +1,31 @@
 """Stopping, resuming and parallel agents, with checkpoints in a real database and no live calls."""
 
 import asyncio
+import uuid
 from collections.abc import Awaitable, Callable
 from datetime import date
 from typing import Any
 
 import pytest
+from alembic import command
 from pydantic import BaseModel
 from sqlalchemy import URL
 
+from tests.integration.test_database import alembic_config
 from tests.unit.test_extraction import draft
+from travelmind.config import LOCAL_USER
 from travelmind.contracts import TripRequirements
+from travelmind.db.itineraries import ItineraryStore
 from travelmind.fakes import ANSWERS, demo_maps, demo_search
 from travelmind.llm import FakeLLMClient, LLMError, LLMReply
-from travelmind.orchestration import AGENTS, TripWorkflow, WorkflowError, open_checkpointer
+from travelmind.orchestration import (
+    AGENTS,
+    Action,
+    Decision,
+    TripWorkflow,
+    WorkflowError,
+    open_checkpointer,
+)
 from travelmind.runtime import run
 from travelmind.tools import SearchError, SearchResult
 
@@ -64,13 +76,22 @@ Make = Callable[..., TripWorkflow]
 
 
 def scenario(url: URL, body: Callable[[Make], Awaitable[Any]]) -> Any:
+    command.upgrade(alembic_config(url), "head")
+
     async def main() -> Any:
+        store = ItineraryStore(url)
         async with open_checkpointer(url) as saver:
 
             def make(llm: FakeLLMClient, search: Any = None, **options: Any) -> TripWorkflow:
-                return TripWorkflow(llm, search or demo_search(), demo_maps(), saver, **options)
+                return TripWorkflow(
+                    llm, search or demo_search(), demo_maps(), saver, store=store, **options
+                )
 
-            return await body(make)
+            make.store = store  # type: ignore[attr-defined]
+            try:
+                return await body(make)
+            finally:
+                await store.close()
 
     return run(main())
 
@@ -87,7 +108,7 @@ def test_a_stopped_run_resumes_without_repeating_finished_steps(empty_database: 
     async def second(make: Make) -> None:
         llm = RoutedLLM()  # no extraction answer: it must not be asked for again
         outcome = await make(llm).resume("r1")
-        assert outcome.next_step is None
+        assert outcome.awaiting_version == 1
         assert llm.purposes == AGENT_PURPOSES
 
     scenario(empty_database, first)
@@ -103,7 +124,7 @@ def test_agents_that_finished_are_not_run_again_after_a_timeout(empty_database: 
         llm = RoutedLLM()
         outcome = await make(llm).resume("r1")
 
-        assert outcome.next_step is None
+        assert outcome.awaiting_version == 1
         assert llm.purposes == ["plan_itinerary", "transport_options"]
         assert outcome.state["failed_agents"] == []
 
@@ -116,7 +137,7 @@ def test_all_four_agents_report(empty_database: URL) -> None:
 
         outcome = await make(llm).start("r1", today=TODAY, requirements=TRIP)
 
-        assert outcome.next_step is None
+        assert outcome.awaiting_version == 1
         assert llm.purposes == AGENT_PURPOSES
         assert all(outcome.state[name]["facts"] for name in AGENTS)  # type: ignore[literal-required]
         assert outcome.state["failed_agents"] == []
@@ -137,7 +158,7 @@ def test_one_missing_agent_leaves_a_warning_and_the_rest(empty_database: URL, ho
 
         outcome = await workflow.start("r1", today=TODAY, requirements=TRIP)
 
-        assert outcome.next_step is None
+        assert outcome.awaiting_version == 1
         assert outcome.state["failed_agents"] == ["transport"]
         assert any(w.startswith("transport: it ") for w in outcome.state["warnings"])
         assert not any("a bug" in w for w in outcome.state["warnings"])
@@ -169,7 +190,7 @@ def test_an_over_budget_plan_is_sent_back_and_then_stops(empty_database: URL) ->
 
         outcome = await make(llm).start("r1", today=TODAY, requirements=tight)
 
-        assert outcome.next_step is None
+        assert outcome.awaiting_version == 1
         assert [r["target"] for r in outcome.state["revisions"]] == ["accommodation", "transport"]
         assert llm.purposes.count("accommodation_listings") == 2
         assert llm.purposes.count("transport_options") == 2
@@ -177,7 +198,7 @@ def test_an_over_budget_plan_is_sent_back_and_then_stops(empty_database: URL) ->
         assert outcome.state["budget"]["verdict"] == "over_budget"
         assert any("over budget by at least" in w for w in outcome.state["warnings"])
         ids = [s["id"] for s in outcome.state["accommodation"]["sources"]]
-        assert ids == ["s1", "r1-s1"]
+        assert ids == ["s1", "c0r1-s1"]
 
     scenario(empty_database, body)
 
@@ -255,3 +276,140 @@ def test_model_errors_while_reading_the_request_leave_it_resumable(empty_databas
         assert (await workflow.outcome("r1")).next_step == "extract"
 
     scenario(empty_database, body)
+
+
+def visits(version: Any) -> list[str]:
+    days = version.content["itinerary"]["data"]["days"]
+    return [i["name"] for d in days for i in d["items"] if i["kind"] == "activity"]
+
+
+def test_a_plan_is_saved_as_a_draft_and_can_be_approved_or_rejected(empty_database: URL) -> None:
+    async def body(make: Make) -> None:
+        workflow = make(RoutedLLM())
+        for run_id, action, status in (("r1", Action.APPROVE, "approved"),
+                                       ("r2", Action.REJECT, "rejected")):  # fmt: skip
+            offered = await workflow.start(run_id, today=TODAY, requirements=TRIP)
+            assert offered.awaiting_version == 1
+            [saved] = await make.store.versions(LOCAL_USER, run_id)  # type: ignore[attr-defined]
+            assert saved.status == "draft"
+
+            done = await workflow.resume(run_id, decision=Decision(action=action))
+
+            assert (done.next_step, done.state["version_status"]) == (None, status)
+            [saved] = await make.store.versions(LOCAL_USER, run_id)  # type: ignore[attr-defined]
+            assert saved.status == status
+
+    scenario(empty_database, body)
+
+
+def test_a_change_makes_a_new_version_and_keeps_the_old(empty_database: URL) -> None:
+    async def body(make: Make) -> None:
+        llm = RoutedLLM()
+        workflow = make(llm)
+        await workflow.start("r1", today=TODAY, requirements=TRIP)
+        llm.requests.clear()
+
+        changed = await workflow.resume(
+            "r1", decision=Decision(action=Action.CHANGE, remove=("example lake",))
+        )
+
+        assert changed.awaiting_version == 2
+        assert llm.purposes == ["plan_itinerary"]  # no research is repeated
+        first, second = await make.store.versions(LOCAL_USER, "r1")  # type: ignore[attr-defined]
+        assert visits(first) == ["Example Lake", "Example Park"]
+        assert visits(second) == ["Example Park"]
+        assert second.change == "removed Example Lake"
+        await workflow.resume("r1", decision=Decision(action=Action.APPROVE))
+        versions = await make.store.versions(LOCAL_USER, "r1")  # type: ignore[attr-defined]
+        assert [v.status for v in versions] == ["draft", "approved"]
+
+    scenario(empty_database, body)
+
+
+def test_a_change_in_words_redoes_only_what_it_affects(empty_database: URL) -> None:
+    async def body(make: Make) -> None:
+        nothing = dict.fromkeys(draft().model_dump()) | {"language": "vi"}
+        llm = RoutedLLM(
+            nothing | {"budget_max": 9_000_000, "budget_basis": "per_person", "currency": "VND"},
+            nothing | {"minimum_bedrooms": 2},
+        )
+        workflow = make(llm)
+        await workflow.start("r1", today=TODAY, requirements=TRIP)
+
+        llm.requests.clear()
+        budget = await workflow.resume(
+            "r1", decision=Decision(action=Action.CHANGE, text="9 triệu")
+        )
+        assert llm.purposes == ["extract_requirements"]
+        assert budget.awaiting_version == 2
+        assert budget.state["requirements"]["budget_per_person"]["maximum"] == "9000000"
+
+        llm.requests.clear()
+        rooms = await workflow.resume("r1", decision=Decision(action=Action.CHANGE, text="2 phòng"))
+        assert llm.purposes == ["accommodation_listings", "extract_requirements"]
+        assert rooms.awaiting_version == 3
+
+    scenario(empty_database, body)
+
+
+def test_changes_to_an_over_budget_plan_do_not_repeat_or_clash(empty_database: URL) -> None:
+    async def body(make: Make) -> None:
+        nothing = dict.fromkeys(draft().model_dump()) | {"language": "vi"}
+        money = {"budget_basis": "per_person", "currency": "VND"}
+        llm = RoutedLLM(nothing | money | {"budget_max": 600_000})
+        workflow = make(llm)
+        tight = TripRequirements.model_validate(
+            TRIP.model_dump() | {"budget_per_person": {"maximum": 500_000, "currency": "VND"}}
+        )
+        await workflow.start("r1", today=TODAY, requirements=tight)
+
+        llm.requests.clear()
+        await workflow.resume(
+            "r1", decision=Decision(action=Action.CHANGE, remove=("Example Lake",))
+        )
+        assert llm.purposes == ["plan_itinerary"]  # no new searches
+
+        again = await workflow.resume(
+            "r1", decision=Decision(action=Action.CHANGE, text="600 nghìn")
+        )
+        assert again.awaiting_version == 3
+        ids = [s["id"] for s in again.state["accommodation"]["sources"]]
+        assert ids == ["s1", "c0r1-s1", "c2r1-s1"]
+
+    scenario(empty_database, body)
+
+
+def test_a_change_that_changes_nothing_keeps_the_same_version(empty_database: URL) -> None:
+    async def body(make: Make) -> None:
+        workflow = make(RoutedLLM())
+        await workflow.start("r1", today=TODAY, requirements=TRIP)
+
+        same = await workflow.resume(
+            "r1", decision=Decision(action=Action.CHANGE, remove=("Nowhere",))
+        )
+
+        assert same.awaiting_version == 1
+        assert "change: there is no activity called Nowhere" in same.state["warnings"]
+
+    scenario(empty_database, body)
+
+
+def test_another_user_cannot_see_or_decide_a_run(empty_database: URL) -> None:
+    async def body(make: Make) -> None:
+        await make(RoutedLLM()).start("r1", today=TODAY, requirements=TRIP)
+        stranger = uuid.uuid4()
+
+        with pytest.raises(WorkflowError, match="unknown run"):
+            await make(RoutedLLM(), user_id=stranger).resume(
+                "r1", decision=Decision(action=Action.APPROVE)
+            )
+        assert await make.store.versions(stranger, "r1") == []  # type: ignore[attr-defined]
+
+    scenario(empty_database, body)
+
+
+def test_a_decision_must_match_what_it_asks_for() -> None:
+    with pytest.raises(ValueError, match="needs text or activities"):
+        Decision(action=Action.CHANGE)
+    with pytest.raises(ValueError, match="needs text or activities"):
+        Decision(action=Action.APPROVE, text="x")

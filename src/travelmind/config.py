@@ -1,5 +1,6 @@
 """Application settings, read from the environment and the local .env file."""
 
+import uuid
 from typing import Literal
 
 from pydantic import Field, SecretStr
@@ -7,6 +8,10 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import URL
 
 Effort = Literal["low", "medium", "high", "xhigh", "max"]
+
+
+# The only user until login is added (T5.1).
+LOCAL_USER = uuid.UUID("00000000-0000-0000-0000-000000000001")
 
 
 class Settings(BaseSettings):

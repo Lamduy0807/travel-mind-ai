@@ -1,20 +1,25 @@
 """The planning graph. Today: read the request, ask if needed, then research in parallel.
 
                       .-> research ------.
-START -> extract -----+-> transport -----+-> combine -> itinerary -> review -> END
-            ^  |      +-> accommodation -+                              |   ^
-            |  v      '-> activities ----'                              v   |
-          ask_user                                                      revise
+START -> extract -----+-> transport -----+-> combine -> itinerary -> review -> save_draft
+            ^  |      +-> accommodation -+                  ^           |   ^         |
+            |  v      '-> activities ----'                  |           v   |         v
+          ask_user                                          |          revise      approval -> END
+                                                            '---------- replan <------' (change)
 
 Each agent is its own step, so its result is saved as soon as it finishes. An agent that fails
 leaves a warning and the others carry on. The review may send one agent back, at most
-MAX_REVISIONS times.
+MAX_REVISIONS times. Each plan is saved as a new version before the organizer is asked; a change
+redoes only what it makes stale.
 """
 
+import asyncio
+import uuid
 from collections.abc import Awaitable, Callable, Collection
 from datetime import date
 from typing import Any, Protocol
 
+from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
@@ -25,12 +30,22 @@ from travelmind.agents import ResearchAgent
 from travelmind.agents.accommodation import AccommodationAgent, AccommodationData
 from travelmind.agents.activities import Activity, ActivityAgent, ActivityData
 from travelmind.agents.itinerary import ItineraryAgent, ItineraryData
+from travelmind.agents.text import fold
 from travelmind.agents.transport import TransportAgent, TransportData
 from travelmind.budget import calculate_budget
 from travelmind.contracts import AgentResult, AgentStatus, TripRequirements
+from travelmind.db.itineraries import ItineraryStore
 from travelmind.extraction import Extraction, TripDraft, extract_requirements
 from travelmind.llm import LLMClient
 from travelmind.orchestration.merge import merge_results
+from travelmind.orchestration.replan import (
+    Action,
+    Decision,
+    agents_to_rerun,
+    changed_fields,
+    draft_from,
+    needs_new_days,
+)
 from travelmind.orchestration.state import TravelState
 from travelmind.review import (
     MAX_REVISIONS,
@@ -68,12 +83,17 @@ def _activities(state: TravelState) -> tuple[Activity, ...]:
     return (*found.activities, *found.unlocated) if found else ()
 
 
+def _warnings(results: dict[str, Any]) -> list[str]:
+    return [f"{n}: {warning}" for n in AGENTS for warning in results[n]["warnings"]]
+
+
 def build_graph(
     llm: LLMClient,
     search: SearchProvider,
     maps: MapProvider,
     checkpointer: BaseCheckpointSaver[Any],
     *,
+    store: ItineraryStore,
     disabled: Collection[str] = (),
 ) -> Graph:
     runners: dict[str, Callable[[TripRequirements, str], Awaitable[AgentResult[Any]]]] = {
@@ -108,8 +128,7 @@ def build_graph(
     def combine(state: TravelState) -> TravelState:
         results: dict[str, Any] = dict(state)
         failed = [n for n in AGENTS if results[n]["status"] == AgentStatus.FAILED]
-        warnings = [f"{n}: {warning}" for n in AGENTS for warning in results[n]["warnings"]]
-        return {"warnings": warnings, "failed_agents": failed}
+        return {"warnings": _warnings(results), "failed_agents": failed}
 
     async def plan_days(state: TravelState, excluded: Collection[str]) -> dict[str, Any]:
         trip = TripRequirements.model_validate(state["requirements"])
@@ -121,9 +140,10 @@ def build_graph(
             return _no_result("itinerary", f"it stopped with {type(error).__name__}")
 
     async def itinerary(state: TravelState) -> TravelState:
-        result = await plan_days(state, ())
+        result = await plan_days(state, state.get("removed", []))
+        kept = [w for w in state["warnings"] if not w.startswith("itinerary: ")]
         warnings = [f"itinerary: {warning}" for warning in result["warnings"]]
-        return {"itinerary": result, "warnings": state["warnings"] + warnings}
+        return {"itinerary": result, "warnings": kept + warnings}
 
     def review(state: TravelState) -> TravelState:
         trip = TripRequirements.model_validate(state["requirements"])
@@ -168,7 +188,9 @@ def build_graph(
         done = [*state.get("revisions", []), revision.model_dump(mode="json")]
         update: TravelState = {"revisions": done}
         if revision.target is Target.ITINERARY:
-            excluded = [r["drop_activity"] for r in done if r["drop_activity"]]
+            excluded = state.get("removed", []) + [
+                r["drop_activity"] for r in done if r["drop_activity"]
+            ]
             result = await plan_days(state, excluded)
             if result["data"] is not None:  # keep the old days if planning them again fails
                 update["itinerary"] = result
@@ -176,20 +198,21 @@ def build_graph(
 
         trip = TripRequirements.model_validate(state["requirements"])
         language = state.get("language", "vi")
+        tag = f"c{state.get('changes', 0)}r{len(done)}"  # keeps source ids unique
         try:
             if revision.target is Target.ACCOMMODATION:
                 stays = await AccommodationAgent(llm, search).run(
                     trip, language=language, max_price_per_night=revision.max_price
                 )
                 update["accommodation"] = merge_results(
-                    state["accommodation"], stays.model_dump(mode="json"), "stays", f"r{len(done)}"
+                    state["accommodation"], stays.model_dump(mode="json"), "stays", tag
                 )
             else:
                 fares = await TransportAgent(llm, search, maps).run(
                     trip, language=language, max_fare=revision.max_price
                 )
                 update["transport"] = merge_results(
-                    state["transport"], fares.model_dump(mode="json"), "options", f"r{len(done)}"
+                    state["transport"], fares.model_dump(mode="json"), "options", tag
                 )
         except Exception as error:  # a failed revision leaves what we had
             why = f"review: looking again at {revision.target} stopped with {type(error).__name__}"
@@ -197,7 +220,104 @@ def build_graph(
         return update
 
     def after_review(state: TravelState) -> str:
-        return "revise" if state.get("next_revision") else END
+        if state.get("next_revision"):
+            return "revise"
+        if state["itinerary"]["data"] is not None:
+            return "save_draft"
+        # Planning failed: nothing new to save, but an earlier version can still be decided.
+        return "approval" if state.get("version") else END
+
+    async def save_draft(state: TravelState, config: RunnableConfig) -> TravelState:
+        # The same number is computed if this step runs again, and the store keeps the first.
+        version = state.get("version", 0) + 1
+        content = {
+            key: state.get(key)
+            for key in ("requirements", "itinerary", "budget", "transport", "accommodation",
+                        "activities", "warnings")
+        }  # fmt: skip
+        await store.save_draft(
+            uuid.UUID(state["user_id"]),
+            config["configurable"]["thread_id"],
+            version,
+            content,
+            state.get("change_note"),
+        )
+        return {"version": version, "version_status": "draft"}
+
+    async def approval(state: TravelState, config: RunnableConfig) -> TravelState:
+        answer = interrupt({"version": state["version"]})  # pauses until the organizer decides
+        decision = Decision.model_validate(answer)
+        if decision.action is Action.CHANGE:
+            return {"change": decision.model_dump(mode="json")}
+        status = "approved" if decision.action is Action.APPROVE else "rejected"
+        await store.decide(
+            uuid.UUID(state["user_id"]),
+            config["configurable"]["thread_id"],
+            state["version"],
+            status,
+        )
+        return {"version_status": status, "change": None}
+
+    async def replan(state: TravelState) -> TravelState:
+        decision = Decision.model_validate(state["change"])
+        old = TripRequirements.model_validate(state["requirements"])
+        language = state.get("language", "vi")
+        new, notes, problems = old, [], []
+        update: TravelState = {"change": None, "changes": state.get("changes", 0) + 1}
+
+        if decision.text is not None:
+            draft = state.get("draft") or draft_from(old, language).model_dump(mode="json")
+            read = await extract_requirements(
+                llm,
+                decision.text,
+                today=date.fromisoformat(state["today"]),
+                previous=Extraction(TripDraft.model_validate(draft), None),
+            )
+            if read.requirements is None:
+                problems.append(f"the change was not applied: {read.question}")
+            else:
+                new = read.requirements
+                update["draft"] = read.draft.model_dump(mode="json")
+                update["requirements"] = new.model_dump(mode="json")
+                notes += [f"changed {name}" for name in changed_fields(old, new)]
+
+        removed = list(state.get("removed", []))
+        known = {fold(a.name): a.name for a in _activities(state)}
+        for name in decision.remove:
+            match = known.get(fold(name))
+            if match is None:
+                problems.append(f"there is no activity called {name}")
+            elif match not in removed:
+                removed.append(match)
+                notes.append(f"removed {match}")
+
+        stale = agents_to_rerun(old, new)
+        if stale:
+            trip_state: TravelState = {**state, "requirements": new.model_dump(mode="json")}
+            for partial in await asyncio.gather(*(agent_step(n)(trip_state) for n in stale)):
+                update |= partial
+
+        if new != old:  # otherwise the paid searches already tried are not repeated
+            update["revisions"] = []
+        results: dict[str, Any] = {**state, **update}
+        warnings = _warnings(results)
+        warnings += [f"itinerary: {w}" for w in results["itinerary"]["warnings"]]
+        update |= {
+            "removed": removed,
+            "next_revision": None,
+            "change_note": "; ".join(notes) or None,
+            "warnings": warnings + [f"change: {p}" for p in problems],
+            "replan_days": removed != state.get("removed", []) or needs_new_days(old, new),
+        }
+        return update
+
+    def after_replan(state: TravelState) -> str:
+        if not state.get("change_note"):
+            return "approval"  # nothing changed, so the same version is still on offer
+        return "itinerary" if state.get("replan_days") else "review"
+
+    def after_approval(state: TravelState) -> str:
+        return "replan" if state.get("change") else END
 
     async def extract(state: TravelState) -> TravelState:
         if state.get("requirements"):
@@ -244,12 +364,18 @@ def build_graph(
     builder.add_node("itinerary", itinerary)
     builder.add_node("review", review)
     builder.add_node("revise", revise)
+    builder.add_node("save_draft", save_draft)
+    builder.add_node("approval", approval)
+    builder.add_node("replan", replan)
     builder.add_edge(START, "extract")
     builder.add_conditional_edges("extract", after_extract, ["ask_user", *AGENTS, END])
     builder.add_edge("ask_user", "extract")
     builder.add_edge(list(AGENTS), "combine")  # waits for all four
     builder.add_edge("combine", "itinerary")
     builder.add_edge("itinerary", "review")
-    builder.add_conditional_edges("review", after_review, ["revise", END])
+    builder.add_conditional_edges("review", after_review, ["revise", "save_draft", "approval", END])
     builder.add_edge("revise", "review")
+    builder.add_edge("save_draft", "approval")
+    builder.add_conditional_edges("approval", after_approval, ["replan", END])
+    builder.add_conditional_edges("replan", after_replan, ["approval", "itinerary", "review"])
     return builder.compile(checkpointer=checkpointer)

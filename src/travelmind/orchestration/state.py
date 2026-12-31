@@ -5,6 +5,7 @@ from typing import Any, TypedDict
 
 class TravelState(TypedDict, total=False):
     text: str  # the latest thing the user wrote; emptied once it has been read
+    user_id: str
     today: str  # fixed at the start, so a resumed run resolves dates the same way
     language: str
 
@@ -25,6 +26,14 @@ class TravelState(TypedDict, total=False):
     budget: dict[str, Any]  # the last BudgetReport
     next_revision: dict[str, Any] | None
     revisions: list[dict[str, Any]]  # the ones carried out, in order
+
+    version: int  # of the latest saved itinerary
+    version_status: str  # draft, approved or rejected
+    change: dict[str, Any] | None  # a Decision waiting to be carried out; its text is then dropped
+    change_note: str | None
+    changes: int
+    removed: list[str]  # activities the organizer asked to leave out
+    replan_days: bool
 
     warnings: list[str]
     failed_agents: list[str]

@@ -14,6 +14,7 @@ from travelmind.tools.maps import Place, Route
 
 QUOTES = (
     "Example Lake is free to visit.",
+    "Example Park in Example Town.",
     "Bus from Example City to Example Town costs 100,000 VND.",
     "Example House in Example Town has 3 phòng ngủ, 900,000 VND/đêm.",
 )
@@ -31,7 +32,7 @@ ANSWERS: dict[str, dict[str, Any]] = {
     "transport_options": {
         "selections": [
             {
-                "finding_id": "f2",
+                "finding_id": "f3",
                 "mode": "bus",
                 "operator": None,
                 "price_evidence": "costs 100,000 VND",
@@ -41,7 +42,7 @@ ANSWERS: dict[str, dict[str, Any]] = {
     "accommodation_listings": {
         "selections": [
             {
-                "finding_id": "f3",
+                "finding_id": "f4",
                 "name": "Example House",
                 "bedroom_evidence": "3 phòng ngủ",
                 "price_evidence": "900,000 VND/đêm",
@@ -55,10 +56,21 @@ ANSWERS: dict[str, dict[str, Any]] = {
                 "name": "Example Lake",
                 "hours_evidence": None,
                 "fee_evidence": None,
-            }
+            },
+            {
+                "finding_id": "f2",
+                "name": "Example Park",
+                "hours_evidence": None,
+                "fee_evidence": None,
+            },
         ]
     },
-    "plan_itinerary": {"days": [{"day": 1, "visits": [{"activity_id": "a1", "minutes": 90}]}]},
+    "plan_itinerary": {
+        "days": [
+            {"day": 1, "visits": [{"activity_id": "a1", "minutes": 90}]},
+            {"day": 2, "visits": [{"activity_id": "a2", "minutes": 60}]},
+        ]
+    },
 }
 
 
