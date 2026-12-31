@@ -3,31 +3,42 @@
 uv run python scripts/plan.py "Đi Đà Lạt ..." --stop-after-extract   # prints a run id
 uv run python scripts/plan.py --resume <run id>                       # continues from there
 uv run python scripts/plan.py --resume <run id> --answer "5 người"    # answers a question
+uv run python scripts/plan.py "..." --disable transport              # run without one agent
 
 Add --fake to try stopping and resuming for free, with made-up answers. Without it, a full run
-costs about US$0.03.
+costs about US$0.11 (four agents, two web searches each).
 """
 
 import argparse
 import sys
 import uuid
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any
 
 from travelmind.config import Settings
 from travelmind.llm import ClaudeClient, LLMClient
-from travelmind.orchestration import TripWorkflow, WorkflowError, WorkflowOutcome, open_checkpointer
+from travelmind.orchestration import (
+    AGENTS,
+    TripWorkflow,
+    WorkflowError,
+    WorkflowOutcome,
+    open_checkpointer,
+)
 from travelmind.runtime import run
 from travelmind.tools import ClaudeWebSearch, SearchProvider
+from travelmind.tools.http import JsonClient
+from travelmind.tools.maps import MapProvider, OsmMaps
 
 VIETNAM = timezone(timedelta(hours=7))
+CACHE = Path(__file__).resolve().parent.parent / ".cache" / "http"
 
 
-def fake_services() -> tuple[LLMClient, SearchProvider]:
+def fake_services() -> tuple[LLMClient, SearchProvider, MapProvider]:
     """Clearly made-up data about places that do not exist. Never a source of travel facts."""
-    from travelmind.fakes import demo_llm, demo_search
+    from travelmind.fakes import demo_llm, demo_maps, demo_search
 
-    return demo_llm(), demo_search()
+    return demo_llm(), demo_search(), demo_maps()
 
 
 def show(run_id: str, outcome: WorkflowOutcome) -> None:
@@ -40,8 +51,15 @@ def show(run_id: str, outcome: WorkflowOutcome) -> None:
         print(f'question: {outcome.question}\nanswer with: --resume {run_id} --answer "..."')
     elif outcome.next_step:
         print(f"stopped before: {outcome.next_step}\ncontinue with: --resume {run_id}")
-    elif "research" in state:
-        print(f"finished: {len(state['research']['facts'])} fact(s) found")
+    elif "failed_agents" in state:
+        print("finished:")
+        for name in AGENTS:
+            result = state[name]
+            print(f"  {name:13} {result['status']:8} {len(result['facts'])} fact(s)")
+        for warning in state["warnings"]:
+            print(f"Warning: {warning}")
+        if len(state["failed_agents"]) == len(AGENTS):
+            print("No agent returned anything. Start a new run to try again.")
     else:
         print("finished without a trip: too many unanswered questions")
 
@@ -52,6 +70,7 @@ async def main() -> int:
     parser.add_argument("--resume", metavar="RUN_ID")
     parser.add_argument("--answer")
     parser.add_argument("--stop-after-extract", action="store_true")
+    parser.add_argument("--disable", action="append", default=[], choices=AGENTS)
     parser.add_argument("--fake", action="store_true", help="free, made-up answers")
     args = parser.parse_args()
     if (args.text is None) == (args.resume is None):
@@ -60,16 +79,18 @@ async def main() -> int:
     settings = Settings()
     llm: LLMClient
     search: SearchProvider
+    maps: MapProvider
     client = None
     if args.fake:
-        llm, search = fake_services()
+        llm, search, maps = fake_services()
     else:
         client = ClaudeClient.from_settings(settings)
         llm, search = client, ClaudeWebSearch(client)
-    pause = ["research"] if args.stop_after_extract else []
+        maps = OsmMaps(JsonClient(cache_dir=CACHE))
+    pause = list(AGENTS) if args.stop_after_extract else []
 
     async with open_checkpointer(settings.database_url()) as checkpointer:
-        workflow = TripWorkflow(llm, search, checkpointer)
+        workflow = TripWorkflow(llm, search, maps, checkpointer, disabled=args.disable)
         try:
             if args.resume:
                 run_id = args.resume

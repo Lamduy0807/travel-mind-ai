@@ -1,7 +1,7 @@
 """Start and resume planning runs. Each finished step is saved under the run id."""
 
 import asyncio
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Collection, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import date
@@ -15,11 +15,12 @@ from sqlalchemy import URL
 
 from travelmind.contracts import TripRequirements
 from travelmind.llm import LLMClient, LLMError
-from travelmind.orchestration.graph import StepFailedError, build_graph
+from travelmind.orchestration.graph import AGENTS, build_graph
 from travelmind.orchestration.state import TravelState
 from travelmind.tools import SearchProvider
+from travelmind.tools.maps import MapProvider
 
-TIMEOUT_SECONDS = 300
+TIMEOUT_SECONDS = 420  # above the slowest single agent's own limits
 
 
 class WorkflowError(Exception):
@@ -46,9 +47,20 @@ async def open_checkpointer(url: URL) -> AsyncIterator[AsyncPostgresSaver]:
 
 class TripWorkflow:
     def __init__(
-        self, llm: LLMClient, search: SearchProvider, checkpointer: BaseCheckpointSaver[Any]
+        self,
+        llm: LLMClient,
+        search: SearchProvider,
+        maps: MapProvider,
+        checkpointer: BaseCheckpointSaver[Any],
+        *,
+        disabled: Collection[str] = (),
+        timeout_seconds: float = TIMEOUT_SECONDS,
     ) -> None:
-        self._graph = build_graph(llm, search, checkpointer)
+        unknown = set(disabled) - set(AGENTS)
+        if unknown:
+            raise WorkflowError(f"unknown agent(s): {', '.join(sorted(unknown))}")
+        self._graph = build_graph(llm, search, maps, checkpointer, disabled=disabled)
+        self._timeout = timeout_seconds
 
     async def start(
         self,
@@ -101,14 +113,14 @@ class TripWorkflow:
         self, run_id: str, step_input: Any, pause_before: Sequence[str]
     ) -> WorkflowOutcome:
         try:
-            async with asyncio.timeout(TIMEOUT_SECONDS):
+            async with asyncio.timeout(self._timeout):
                 await self._graph.ainvoke(
                     step_input,
                     _config(run_id),
                     interrupt_before=list(pause_before),
                     durability="sync",  # a step is saved before the next one starts
                 )
-        except (LLMError, StepFailedError) as error:
+        except LLMError as error:
             raise WorkflowError(str(error)) from error
         except TimeoutError as error:
             raise WorkflowError("the workflow timed out") from error

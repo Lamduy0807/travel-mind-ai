@@ -15,4 +15,11 @@ class TravelState(TypedDict, total=False):
     questions_asked: int
 
     requirements: dict[str, Any]
+    # One AgentResult per agent, written as each finishes.
     research: dict[str, Any]
+    transport: dict[str, Any]
+    accommodation: dict[str, Any]
+    activities: dict[str, Any]
+
+    warnings: list[str]
+    failed_agents: list[str]
