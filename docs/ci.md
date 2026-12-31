@@ -25,7 +25,8 @@ GitHub, after the workflow has run once:
 2. Name it `main`, set **Enforcement status** to **Active**, and under **Target branches** choose
    **Include default branch**.
 3. Turn on **Require a pull request before merging** (0 required approvals, as there is one author).
-4. Turn on **Require status checks to pass** and add `checks`, `security` and `image`.
+4. Turn on **Require status checks to pass**. Use **Add checks** to pick `checks`, `security` and
+   `image` from the list: all three must appear as rows. With the list empty nothing is blocked.
 5. Leave the bypass list empty, then **Create**.
 
 After that each task goes through a branch and a pull request:
@@ -42,3 +43,6 @@ gh pr merge --merge --delete-branch   # refused until the checks pass
 - API description: if the change was meant, run `uv run python scripts/openapi.py` and commit it.
 - `pip-audit` or `npm audit`: a new advisory can fail a change that did not touch packages. Upgrade
   the package, or record why it does not apply before ignoring it.
+
+Shown to work on 2026-12-31: pull request #2 added a test that always fails, and GitHub blocked
+its merge. It was closed without merging.
