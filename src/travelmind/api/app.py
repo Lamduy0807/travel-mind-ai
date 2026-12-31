@@ -6,7 +6,7 @@ uv run uvicorn travelmind.api.app:app
 import time
 import uuid
 from collections.abc import AsyncIterator, Sequence
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
@@ -24,6 +24,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from travelmind.agents import ResearchAgent
 from travelmind.api import auth, plans
 from travelmind.api.dependencies import get_today, get_user_id
+from travelmind.api.guard import SpendGuard, get_guard, get_records
 from travelmind.api.schemas import (
     AgentRunOut,
     CreateTrip,
@@ -37,11 +38,18 @@ from travelmind.contracts import TripRequirements
 from travelmind.db.itineraries import ItineraryStore
 from travelmind.db.jobs import JobStore
 from travelmind.db.models import AgentRun, SourceRow, Trip
+from travelmind.db.records import Records
+from travelmind.db.retention import delete_trip
 from travelmind.db.users import UserStore
 from travelmind.extraction import Extraction, extract_requirements
 from travelmind.jobs.queue import TaskiqQueue, create_broker
+from travelmind.limits import EXTRACTION_ESTIMATE, RESEARCH_ESTIMATE, RequestLimiter
 from travelmind.llm import CallRecord, ClaudeClient, LLMClient, LLMError, UsageLog
 from travelmind.tools import ClaudeWebSearch, SearchProvider
+
+# Far more than a person at the web page needs; it only stops a runaway script.
+REQUESTS_PER_MINUTE = 300
+MAX_BODY_BYTES = 64 * 1024
 
 
 @dataclass
@@ -61,6 +69,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.sessions = async_sessionmaker(engine, expire_on_commit=False)
     app.state.jobs = JobStore(engine)
     app.state.users = UserStore(engine)
+    app.state.engine = engine
+    app.state.records = Records(engine)
+    app.state.guard = SpendGuard(app.state.records, app.state.jobs, settings.daily_spend_limit_usd)
     app.state.itineraries = ItineraryStore(settings.database_url())
     broker = create_broker(settings.redis_url)  # connects only when a job is sent
     app.state.queue = TaskiqQueue(broker)
@@ -96,6 +107,8 @@ Db = Annotated[AsyncSession, Depends(get_session)]
 Paid = Annotated[Services, Depends(get_services)]
 UserId = Annotated[uuid.UUID, Depends(get_user_id)]
 Today = Annotated[date, Depends(get_today)]
+Guard = Annotated[SpendGuard, Depends(get_guard)]
+Log = Annotated[Records, Depends(get_records)]
 
 
 def _run_row(
@@ -141,6 +154,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # Stops other websites from reaching this server by pointing their own name at it.
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])
     app.state.throttle = auth.LoginThrottle()
+    app.state.limiter = RequestLimiter(REQUESTS_PER_MINUTE, 60)
+
+    @app.middleware("http")
+    async def limit_requests(request: Request, call_next: RequestResponseEndpoint) -> Response:
+        client = request.client.host if request.client else "unknown"
+        if not request.app.state.limiter.allow(client, time.monotonic()):
+            return JSONResponse({"detail": "too many requests; slow down"}, status_code=429)
+        size = request.headers.get("content-length", "0")
+        # A body of unstated length is refused too, or the limit would be easy to get around.
+        if "transfer-encoding" in request.headers or not size.isdigit():
+            return JSONResponse({"detail": "the request needs a length"}, status_code=411)
+        if int(size) > MAX_BODY_BYTES:
+            return JSONResponse({"detail": "the request is too large"}, status_code=413)
+        return await call_next(request)
 
     @app.middleware("http")
     async def refuse_other_sites(request: Request, call_next: RequestResponseEndpoint) -> Response:
@@ -159,8 +186,29 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         services: Paid,
         user_id: UserId,
         today: Today,
+        guard: Guard,
+        log: Log,
     ) -> CreateTripReply:
         """Create a trip from free text (costs a little) or from structured requirements."""
+        paid = (
+            guard.allow(user_id, EXTRACTION_ESTIMATE, services.usage)
+            if body.requirements is None
+            else nullcontext()
+        )
+        async with paid:
+            reply = await _make_trip(body, response, session, services, user_id, today)
+        if reply.trip is not None:
+            await log.log("trip_created", user_id, str(reply.trip.id))
+        return reply
+
+    async def _make_trip(
+        body: CreateTrip,
+        response: Response,
+        session: AsyncSession,
+        services: Services,
+        user_id: uuid.UUID,
+        today: date,
+    ) -> CreateTripReply:
         language = body.language
         run: AgentRun | None = None
         if body.requirements is not None:
@@ -245,7 +293,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.post("/api/v1/trips/{trip_id}/research", response_model=AgentRunOut)
     async def research_trip(
-        trip_id: uuid.UUID, session: Db, services: Paid, user_id: UserId
+        trip_id: uuid.UUID, session: Db, services: Paid, user_id: UserId, guard: Guard
     ) -> AgentRun:
         """Research the destination. Costs about US$0.03 and takes around 30 seconds."""
         trip = await _own_trip(session, trip_id, user_id)
@@ -253,9 +301,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         language = trip.language
         await session.commit()  # do not hold a transaction open while the agent works
 
-        result = await ResearchAgent(services.llm, services.search).run(
-            requirements, language=language
-        )
+        async with guard.allow(user_id, RESEARCH_ESTIMATE, services.usage):
+            result = await ResearchAgent(services.llm, services.search).run(
+                requirements, language=language
+            )
         run = _run_row(
             user_id=user_id,
             trip_id=trip_id,
@@ -288,6 +337,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         await session.commit()
         await session.refresh(run)
         return run
+
+    @app.delete("/api/v1/trips/{trip_id}", status_code=204)
+    async def remove_trip(trip_id: uuid.UUID, request: Request, user_id: UserId, log: Log) -> None:
+        """Removes the trip, its run records and sources. It cannot be undone."""
+        if not await delete_trip(request.app.state.engine, user_id, trip_id):
+            raise HTTPException(404, "trip not found")
+        await log.log("trip_deleted", user_id, str(trip_id))
 
     @app.get("/api/v1/trips/{trip_id}/sources", response_model=list[SourceOut])
     async def get_sources(trip_id: uuid.UUID, session: Db, user_id: UserId) -> Sequence[SourceRow]:

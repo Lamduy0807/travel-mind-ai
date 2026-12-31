@@ -1,4 +1,8 @@
 [
+  {"en": "^the daily spending limit is reached; try again later$", "vi": "bạn đã chạm giới hạn chi phí trong ngày; hãy thử lại sau"},
+  {"en": "^too many requests; slow down$", "vi": "quá nhiều yêu cầu; hãy chậm lại"},
+  {"en": "^wait until the plan stops before deleting it$", "vi": "hãy đợi kế hoạch dừng rồi mới xoá"},
+  {"en": "^it was left too long; start a new plan$", "vi": "kế hoạch để quá lâu; hãy lập kế hoạch mới"},
   {"en": "^wrong email or password$", "vi": "sai email hoặc mật khẩu"},
   {"en": "^too many attempts; wait 15 minutes$", "vi": "thử quá nhiều lần; hãy đợi 15 phút"},
   {"en": "^sign in first$", "vi": "bạn cần đăng nhập"},

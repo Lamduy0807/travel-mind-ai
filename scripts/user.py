@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 
 from travelmind.auth import MIN_PASSWORD_CHARS, hash_password, normalise_email
 from travelmind.config import Settings
+from travelmind.db.records import Records
 from travelmind.db.users import EmailTakenError, UserStore
 from travelmind.runtime import run
 
@@ -48,13 +49,15 @@ async def main(args: argparse.Namespace) -> int:
             return 1
         if account:
             await users.set_password(account.id, hashed)
+            await Records(engine).log("password_changed", account.id)
             print("Password changed.")
         else:
             try:
-                await users.create(email, hashed)
+                user_id = await users.create(email, hashed)
             except EmailTakenError:
                 print("That account already exists.")
                 return 1
+            await Records(engine).log("account_created", user_id)
             print("Account created.")
         return 0
     finally:

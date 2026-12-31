@@ -41,6 +41,7 @@ class Site:
     def __init__(self, url: URL) -> None:
         self.url = url
         self.now = NOW
+        self.user_id = LOCAL_USER
         settings = TestSettings(test_database_url=url.render_as_string(hide_password=False))
         self.app = create_app(settings)
         self.app.dependency_overrides[get_now] = lambda: self.now

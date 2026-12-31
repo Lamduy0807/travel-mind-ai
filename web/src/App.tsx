@@ -6,6 +6,7 @@ import {
   type Version,
   answerPlan,
   decidePlan,
+  deletePlan,
   getMe,
   getPlan,
   getVersions,
@@ -21,6 +22,7 @@ import { type Language, TEXT, type Words } from "./i18n";
 import { Logo } from "./Logo";
 import { PlanView } from "./PlanView";
 import { Progress } from "./Progress";
+import { Remove } from "./Remove";
 import { SignIn } from "./SignIn";
 import { translate } from "./translate";
 import { TripForm } from "./TripForm";
@@ -129,6 +131,19 @@ export function App() {
     setSteps([]);
     setVersions([]);
     setError(null);
+  }
+
+  async function remove(id: string) {
+    setBusy(true);
+    setError(null);
+    try {
+      await deletePlan(id);
+      restart();
+    } catch (problem) {
+      report(problem);
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function enter(email: string, password: string) {
@@ -285,6 +300,10 @@ export function App() {
                 ))}
               </ul>
             </section>
+          )}
+
+          {plan && !working && (
+            <Remove key={plan.run_id} t={t} busy={busy} onRemove={() => void remove(plan.run_id)} />
           )}
 
           {plan?.cost_usd && (

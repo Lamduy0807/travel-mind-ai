@@ -7,10 +7,10 @@ from decimal import Decimal
 from enum import StrEnum
 from typing import Any
 
-from sqlalchemy import and_, func, insert, or_, select, update
+from sqlalchemy import and_, func, insert, literal, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from travelmind.db.models import PlanEvent, PlanJob
+from travelmind.db.models import PlanEvent, PlanJob, SpendEntry
 
 # A running job reports every HEARTBEAT; one silent for STALE_RUNNING has lost its worker.
 HEARTBEAT = timedelta(seconds=30)
@@ -169,6 +169,11 @@ class JobStore:
             values["cost_usd"] = func.coalesce(PlanJob.cost_usd, 0) + cost_usd
         async with self._engine.begin() as db:
             await db.execute(update(PlanJob).where(PlanJob.run_id == run_id).values(values))
+            if cost_usd:  # counts towards the owner's daily limit
+                owner = select(
+                    PlanJob.user_id, literal(cost_usd, SpendEntry.amount_usd.type)
+                ).where(PlanJob.run_id == run_id)
+                await db.execute(insert(SpendEntry).from_select(["user_id", "amount_usd"], owner))
 
     async def take_stale(self) -> list[str]:
         """Jobs whose message or worker was lost.

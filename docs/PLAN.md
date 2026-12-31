@@ -127,7 +127,7 @@ Done next, before Milestones 3 and 4 (decided 2026-12-31).
 | ID | Task | How you check it | Status |
 |---|---|---|---|
 | T5.1 | Login and per-user access control | One user cannot open another user's trip | done |
-| T5.2 | Security controls: rate limits, safe URL fetching, audit log, data retention | Security test report against §14.3 | todo |
+| T5.2 | Security controls: rate limits, safe URL fetching, audit log, data retention | Security test report against §14.3 | done |
 | T5.3 | Failure recovery: provider outage, worker crash, stale data | Each failure in §11.3 is demonstrated | todo |
 | T5.4 | CI pipeline with the quality gates in §13.5 | A failing test blocks a merge | todo |
 | T5.5 | Staging deployment, load test, backup and restore | Staging works; a backup is restored successfully | todo |

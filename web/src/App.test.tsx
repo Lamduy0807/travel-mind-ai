@@ -389,3 +389,21 @@ test("goes back to signing in when the session has ended", async () => {
   await screen.findByRole("heading", { name: "Đăng nhập" });
   expect(window.location.hash).toBe("#plan=abc"); // signing in again brings the plan back
 });
+
+test("deletes a plan only after a second press", async () => {
+  window.history.replaceState(null, "", "#plan=abc");
+  const fetch = serve({
+    "GET /abc": [[200, planOf("failed", null, "it kept stopping before finishing")]],
+    "DELETE /abc": [[204, null]],
+  });
+  const deletions = () => fetch.mock.calls.filter(([, options]) => options?.method === "DELETE");
+  await open();
+
+  fireEvent.click(await screen.findByRole("button", { name: "Xoá kế hoạch này" }));
+  expect(deletions()).toHaveLength(0);
+  press("Bấm lần nữa để xoá hẳn");
+
+  await vi.waitFor(() => expect(window.location.hash).toBe(""));
+  expect(deletions()).toHaveLength(1);
+  expect(screen.queryByText("tiến trình liên tục dừng trước khi xong")).toBeNull();
+});

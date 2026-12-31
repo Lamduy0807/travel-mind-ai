@@ -10,6 +10,7 @@ from typing import Any
 
 from travelmind.contracts import TripRequirements
 from travelmind.db.jobs import HEARTBEAT, Job, JobStatus, JobStore
+from travelmind.limits import PLAN_ESTIMATE, cost_to_record
 from travelmind.llm import UsageLog
 from travelmind.orchestration import Decision, TripWorkflow, WorkflowError, WorkflowOutcome
 
@@ -126,5 +127,5 @@ async def execute_job(
         logger.error("job %s: %s", run_id, type(failure).__name__)
     finally:
         beat.cancel()
-    cost = run.usage.total_cost_usd if run.usage else None
+    cost = cost_to_record(run.usage, PLAN_ESTIMATE) if run.usage else None
     await jobs.finish(run_id, status, snapshot=shown, error=error, cost_usd=cost)

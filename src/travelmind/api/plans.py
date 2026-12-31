@@ -5,6 +5,7 @@ import json
 import logging
 import uuid
 from collections.abc import AsyncIterator
+from contextlib import nullcontext
 from datetime import date
 from decimal import Decimal
 from typing import Annotated, Any, Self
@@ -14,11 +15,15 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from travelmind.api.dependencies import get_today, get_user_id
+from travelmind.api.guard import SpendGuard, get_guard, get_records
 from travelmind.contracts import TripRequirements
 from travelmind.db.itineraries import ItineraryStore
 from travelmind.db.jobs import ACTIVE, Job, JobStatus, JobStore
+from travelmind.db.records import Records
+from travelmind.db.retention import delete_plan
 from travelmind.extraction import Language
 from travelmind.jobs.queue import JobQueue
+from travelmind.limits import PLAN_ESTIMATE
 from travelmind.orchestration import Action, Decision
 from travelmind.orchestration.replan import MAX_CHANGES
 
@@ -88,6 +93,8 @@ Queue = Annotated[JobQueue, Depends(get_queue)]
 Itineraries = Annotated[ItineraryStore, Depends(get_itineraries)]
 UserId = Annotated[uuid.UUID, Depends(get_user_id)]
 Today = Annotated[date, Depends(get_today)]
+Guard = Annotated[SpendGuard, Depends(get_guard)]
+Log = Annotated[Records, Depends(get_records)]
 
 
 async def _send(queue: JobQueue, run_id: str) -> None:
@@ -127,17 +134,25 @@ async def _queue_more(
     run_id: str,
     expected: JobStatus,
     command: dict[str, Any] | None,
+    guard: SpendGuard | None,  # None for work that calls no model
 ) -> PlanOut:
     await _check_capacity(jobs, user_id)
-    if not await jobs.submit(user_id, run_id, expected=expected, command=command):
-        raise HTTPException(409, f"the plan is no longer {expected.value}")
+    async with guard.allow(user_id, PLAN_ESTIMATE) if guard else nullcontext():
+        if not await jobs.submit(user_id, run_id, expected=expected, command=command):
+            raise HTTPException(409, f"the plan is no longer {expected.value}")
     await _send(queue, run_id)
     return _out(await _own_job(jobs, user_id, run_id))
 
 
 @router.post("", status_code=202, response_model=PlanOut)
 async def start_plan(
-    body: StartPlan, jobs: Jobs, queue: Queue, user_id: UserId, today: Today
+    body: StartPlan,
+    jobs: Jobs,
+    queue: Queue,
+    user_id: UserId,
+    today: Today,
+    guard: Guard,
+    log: Log,
 ) -> PlanOut:
     """Returns at once. A live plan takes a minute or two and costs about US$0.11."""
     command: dict[str, Any] = {"type": "start", "language": body.language}
@@ -151,7 +166,9 @@ async def start_plan(
         command["text"] = body.text
     await _check_capacity(jobs, user_id)
     run_id = uuid.uuid4().hex
-    await jobs.create(user_id, run_id, command)
+    async with guard.allow(user_id, PLAN_ESTIMATE):
+        await jobs.create(user_id, run_id, command)
+    await log.log("plan_started", user_id, run_id)
     await _send(queue, run_id)
     return _out(await _own_job(jobs, user_id, run_id))
 
@@ -163,18 +180,34 @@ async def get_plan(run_id: str, jobs: Jobs, user_id: UserId) -> PlanOut:
 
 @router.post("/{run_id}/answer", status_code=202, response_model=PlanOut)
 async def answer_question(
-    run_id: str, body: Answer, jobs: Jobs, queue: Queue, user_id: UserId
+    run_id: str,
+    body: Answer,
+    jobs: Jobs,
+    queue: Queue,
+    user_id: UserId,
+    guard: Guard,
+    log: Log,
 ) -> PlanOut:
     job = await _own_job(jobs, user_id, run_id)
     if job.status is not JobStatus.WAITING_ANSWER or job.snapshot is None:
         raise HTTPException(409, "the plan has not asked a question")
     expect = job.snapshot.get("questions_asked", 0)
     command = {"type": "answer", "answer": body.answer, "expect": expect}
-    return await _queue_more(jobs, queue, user_id, run_id, JobStatus.WAITING_ANSWER, command)
+    out = await _queue_more(jobs, queue, user_id, run_id, JobStatus.WAITING_ANSWER, command, guard)
+    await log.log("plan_answered", user_id, run_id)
+    return out
 
 
 @router.post("/{run_id}/decision", status_code=202, response_model=PlanOut)
-async def decide(run_id: str, body: Decision, jobs: Jobs, queue: Queue, user_id: UserId) -> PlanOut:
+async def decide(
+    run_id: str,
+    body: Decision,
+    jobs: Jobs,
+    queue: Queue,
+    user_id: UserId,
+    guard: Guard,
+    log: Log,
+) -> PlanOut:
     """Approve, reject or change the version on offer."""
     job = await _own_job(jobs, user_id, run_id)
     if job.status is not JobStatus.WAITING_APPROVAL or job.snapshot is None:
@@ -186,14 +219,30 @@ async def decide(run_id: str, body: Decision, jobs: Jobs, queue: Queue, user_id:
         "decision": body.model_dump(mode="json"),
         "expect": job.snapshot["version"],
     }
-    return await _queue_more(jobs, queue, user_id, run_id, JobStatus.WAITING_APPROVAL, command)
+    paid = guard if body.action is Action.CHANGE else None  # approving and rejecting are free
+    out = await _queue_more(jobs, queue, user_id, run_id, JobStatus.WAITING_APPROVAL, command, paid)
+    await log.log(f"plan_{body.action.value}_asked", user_id, run_id)
+    return out
 
 
 @router.post("/{run_id}/retry", status_code=202, response_model=PlanOut)
-async def retry(run_id: str, jobs: Jobs, queue: Queue, user_id: UserId) -> PlanOut:
+async def retry(
+    run_id: str, jobs: Jobs, queue: Queue, user_id: UserId, guard: Guard, log: Log
+) -> PlanOut:
     """Continue a failed plan from its last finished step."""
     await _own_job(jobs, user_id, run_id)
-    return await _queue_more(jobs, queue, user_id, run_id, JobStatus.FAILED, None)
+    out = await _queue_more(jobs, queue, user_id, run_id, JobStatus.FAILED, None, guard)
+    await log.log("plan_retried", user_id, run_id)
+    return out
+
+
+@router.delete("/{run_id}", status_code=204)
+async def delete(run_id: str, request: Request, jobs: Jobs, user_id: UserId, log: Log) -> None:
+    """Removes the plan, its versions and its saved progress. It cannot be undone."""
+    await _own_job(jobs, user_id, run_id)
+    if not await delete_plan(request.app.state.engine, user_id, run_id):
+        raise HTTPException(409, "wait until the plan stops before deleting it")
+    await log.log("plan_deleted", user_id, run_id)
 
 
 @router.get("/{run_id}/versions", response_model=list[VersionOut])

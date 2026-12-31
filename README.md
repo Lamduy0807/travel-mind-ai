@@ -28,6 +28,10 @@ uv run python scripts/user.py list
 
 The first account keeps the trips and plans made before there was a login.
 
+Each user may spend US$0.40 in 24 hours; change it with `DAILY_SPEND_LIMIT_USD` in `.env`. Trips and
+plans are kept until deleted. See the [security report](docs/security-report.md), also for what is
+missing before others can use the app.
+
 For the web page, keep the API running, then run `npm --prefix web run dev` and open
 <http://127.0.0.1:5173>.
 

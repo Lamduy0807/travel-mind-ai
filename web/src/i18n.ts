@@ -1,6 +1,8 @@
 export type Language = "vi" | "en";
 
 const vi = {
+  remove: "Xoá kế hoạch này",
+  removeAgain: "Bấm lần nữa để xoá hẳn",
   signIn: "Đăng nhập",
   signOut: "Đăng xuất",
   email: "Email",
@@ -193,6 +195,8 @@ const vi = {
 };
 
 const en: typeof vi = {
+  remove: "Delete this plan",
+  removeAgain: "Press again to delete for good",
   signIn: "Sign in",
   signOut: "Sign out",
   email: "Email",

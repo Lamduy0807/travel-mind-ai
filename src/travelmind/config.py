@@ -1,6 +1,7 @@
 """Application settings, read from the environment and the local .env file."""
 
 import uuid
+from decimal import Decimal
 from typing import Literal
 
 from pydantic import Field, SecretStr
@@ -30,6 +31,8 @@ class Settings(BaseSettings):
     llm_effort: Effort = "medium"
     llm_timeout_seconds: float = Field(default=90, gt=0, le=600)
     llm_max_retries: int = Field(default=2, ge=0, le=5)
+    # What one user may spend in 24 hours.
+    daily_spend_limit_usd: Decimal = Field(default=Decimal("0.40"), ge=0)
 
     def database_url(self) -> URL:
         return URL.create(

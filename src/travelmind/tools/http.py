@@ -16,6 +16,17 @@ USER_AGENT = "TravelMindAI-learning/0.1"
 TIMEOUT_SECONDS = 15
 ATTEMPTS = 2
 MIN_SECONDS_BETWEEN_REQUESTS = 1.1  # per host; the public map servers allow one per second
+# The only places this app ever connects to by address. Links found in search results are shown to
+# the organizer but never fetched.
+ALLOWED_HOSTS = frozenset(
+    {
+        "nominatim.openstreetmap.org",
+        "router.project-osrm.org",
+        "api.open-meteo.com",
+        "archive-api.open-meteo.com",
+    }
+)
+MAX_REPLY_BYTES = 5 * 1024 * 1024
 
 
 class ProviderError(Exception):
@@ -67,12 +78,16 @@ class JsonClient:
             return None  # a damaged cache file is simply fetched again
 
     async def _fetch(self, url: str, params: Mapping[str, str]) -> Any:
-        host = httpx2.URL(url).host
+        address = httpx2.URL(url)
+        host = address.host
+        if address.scheme != "https" or host not in ALLOWED_HOSTS:
+            raise ProviderError(f"{host} is not a service this app may connect to")
         problem = ""
         async with httpx2.AsyncClient(
             transport=self._transport,
             timeout=TIMEOUT_SECONDS,
             headers={"User-Agent": USER_AGENT},
+            follow_redirects=False,  # a redirect could lead anywhere
         ) as client:
             for _ in range(ATTEMPTS):
                 await self._wait_for_turn(host)
@@ -90,6 +105,8 @@ class JsonClient:
                 # A 4xx will not improve by asking again. OSRM uses 400 for "no route".
                 if response.status_code not in (200, 400):
                     raise ProviderError(f"{host} returned HTTP {response.status_code}")
+                if len(response.content) > MAX_REPLY_BYTES:
+                    raise ProviderError(f"{host} returned too much")
                 try:
                     return response.json()
                 except ValueError:

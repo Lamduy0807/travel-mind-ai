@@ -206,3 +206,38 @@ def test_past_dates_are_rejected_without_a_call() -> None:
         weather(server, date(2026, 11, 30))
 
     assert server.requests == []
+
+
+@pytest.mark.parametrize(
+    "address",
+    [
+        "http://api.open-meteo.com/v1/forecast",  # not encrypted
+        "https://127.0.0.1/admin",
+        "https://169.254.169.254/latest/meta-data",
+        "https://example.com/",
+        "https://api.open-meteo.com.example.com/",
+        "file:///etc/passwd",
+    ],
+)
+def test_only_the_known_services_are_ever_connected_to(address: str) -> None:
+    def refuse(request: httpx2.Request) -> httpx2.Response:
+        raise AssertionError("a request was sent")
+
+    client = JsonClient(cache_dir=None, transport=httpx2.MockTransport(refuse))
+
+    with pytest.raises(ProviderError, match="app may connect to"):
+        asyncio.run(client.get(address, {}, max_age=timedelta()))
+
+
+def test_a_redirect_is_not_followed() -> None:
+    seen: list[str] = []
+
+    def redirect(request: httpx2.Request) -> httpx2.Response:
+        seen.append(request.url.host)
+        return httpx2.Response(302, headers={"location": "https://127.0.0.1/admin"})
+
+    client = JsonClient(cache_dir=None, transport=httpx2.MockTransport(redirect))
+
+    with pytest.raises(ProviderError, match="HTTP 302"):
+        asyncio.run(client.get("https://api.open-meteo.com/v1/forecast", {}, max_age=timedelta()))
+    assert seen == ["api.open-meteo.com"]

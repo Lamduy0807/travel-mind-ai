@@ -177,10 +177,14 @@ export class ApiError extends Error {
   }
 }
 
-async function request(path: string, body?: unknown): Promise<Response> {
+async function request(
+  path: string,
+  body?: unknown,
+  method = body === undefined ? "GET" : "POST",
+): Promise<Response> {
   // The session cookie goes along by itself, because the page and the API share an address.
   const response = await fetch(`/api/v1${path}`, {
-    method: body === undefined ? "GET" : "POST",
+    method,
     headers: body === undefined ? undefined : { "content-type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
@@ -222,6 +226,8 @@ export const answerPlan = (runId: string, answer: string) =>
   call<Plan>(`${id(runId)}/answer`, { answer });
 export const decidePlan = (runId: string, decision: Decision) =>
   call<Plan>(`${id(runId)}/decision`, decision);
+export const deletePlan = async (runId: string) =>
+  void (await request(`/plans${id(runId)}`, undefined, "DELETE"));
 export const retryPlan = (runId: string) => call<Plan>(`${id(runId)}/retry`, {});
 export const getVersions = (runId: string) => call<Version[]>(`${id(runId)}/versions`);
 
