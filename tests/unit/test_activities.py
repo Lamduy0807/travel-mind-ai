@@ -12,6 +12,7 @@ from travelmind.agents.activities import (
     HOURS_UNKNOWN,
     ActivityAgent,
     ActivityData,
+    map_queries,
     read_fee,
     read_hours,
 )
@@ -233,3 +234,15 @@ def test_only_the_destination_is_searched() -> None:
     run(BOTH, search=search)
 
     assert not any("HCM" in q or "2027" in q for q in search.queries)
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        ("Ngọn Hải Đăng Vũng Tàu", ["Ngọn Hải Đăng Vũng Tàu", "Ngọn Hải Đăng", "Hải Đăng"]),
+        ("Khu du lịch Hồ Mây", ["Khu du lịch Hồ Mây", "Hồ Mây"]),
+        ("Bạch Dinh", ["Bạch Dinh"]),
+    ],
+)
+def test_the_map_is_asked_again_with_fewer_words(name: str, expected: list[str]) -> None:
+    assert map_queries(name, "Vũng Tàu") == [f"{n}, Vũng Tàu" for n in expected]

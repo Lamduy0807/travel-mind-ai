@@ -161,7 +161,13 @@ def test_all_four_agents_report(empty_database: URL) -> None:
         assert outcome.state["failed_agents"] == []
         assert outcome.state["itinerary"]["status"] == "success"
         first_day = outcome.state["itinerary"]["data"]["days"][0]["items"]
-        assert [item["name"] for item in first_day] == ["lunch", "Example Lake", "dinner"]
+        assert [item["name"] for item in first_day] == [
+            "lunch",
+            "Example Lake",
+            "free time",
+            "dinner",
+            "free time",
+        ]
 
     scenario(empty_database, body)
 

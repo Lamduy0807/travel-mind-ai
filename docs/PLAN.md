@@ -142,7 +142,7 @@ Added 2026-12-31 after trying the staging app. Done in the order listed.
 | T6.1 | Fix opening hours: "10h đêm" is read as 10:00 instead of 22:00 | The phrase from the source gives 06:00–22:00 in a test | done |
 | T6.2 | Respect a motorbike choice in transport search, budget and travel times | A motorbike trip shows no bus fare; a cost without a source stays missing; a route warning is shown | done |
 | T6.3 | Optional departure and return times, used to set the first and last day | Changing them changes the hours planned on those days | done |
-| T6.4 | Fill long gaps with nearby open places, or label them as free time; locate more places | The two-day Vũng Tàu trip has no unexplained long gap | todo |
+| T6.4 | Fill long gaps with nearby open places, or label them as free time; locate more places | The two-day Vũng Tàu trip has no unexplained long gap | done |
 | T6.5 | "My plans" page: list, reopen and delete your own plans and see their versions | Sign in, open an earlier plan without its link; another account cannot see it | todo |
 | T6.6 | Edit the schedule directly: remove, move, reorder, change length, add a place | Each edit is recalculated and checked by code, and saved as a new version | todo |
 | T6.7 | Redesign the web app to look more professional, on phone and desktop, in both languages | You review screenshots of each screen and approve the look | todo |

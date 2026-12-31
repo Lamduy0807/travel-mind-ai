@@ -12,7 +12,7 @@ from datetime import date, time, timedelta
 
 from pydantic import BaseModel
 
-from travelmind.agents.activities import Activity
+from travelmind.agents.activities import Activity, distance_km
 from travelmind.agents.text import fold
 from travelmind.contracts import (
     AgentResult,
@@ -46,6 +46,13 @@ MEAL_MINUTES = 60
 # name, earliest start, the meal comes before anything that would run past this
 MEALS = (("lunch", time(11, 30), time(12, 30)), ("dinner", time(17, 30), time(18, 30)))
 ROUTE_TIMEOUT_SECONDS = 20
+# Code puts places the model left out into free stretches at least this long.
+LONG_GAP = 90
+FILLER_MINUTES = 60
+FILLER_DISTANCE_KM = 20  # from the nearest place already planned that day
+FILLERS_TRIED = 5  # nearest first, which bounds the routes looked up
+# A place with unknown hours is only added while such places are usually open.
+FILLER_UNKNOWN_UNTIL = time(17, 0)
 
 SYSTEM_PROMPT = """\
 You arrange activities into the days of a trip.
@@ -254,6 +261,107 @@ async def build_day(
     return Day(date=day, items=tuple(items)), skipped
 
 
+def free_gaps(day: Day, window: tuple[time, time]) -> list[tuple[int, int]]:
+    """Long stretches with nothing to do, not counting the time needed to get to the next place."""
+    cursor, gaps = minutes(window[0]), []
+    for item in day.items:
+        travel = 0 if item.travel_minutes is None else travel_needed(item.travel_minutes)
+        if minutes(item.start) - travel - cursor >= LONG_GAP:
+            gaps.append((cursor, minutes(item.start) - travel))
+        cursor = max(cursor, minutes(item.end))
+    if minutes(window[1]) - cursor >= LONG_GAP:
+        gaps.append((cursor, minutes(window[1])))
+    return gaps
+
+
+def _free_time(day: Day, window: tuple[time, time]) -> int:
+    return sum(end - start for start, end in free_gaps(day, window))
+
+
+def _placed(day: Day) -> set[str]:
+    return {item.name for item in day.items if item.kind is ItemKind.ACTIVITY}
+
+
+def _nearest(visits: list[tuple[Activity, int]], spare: list[Activity]) -> list[Activity]:
+    """The spare places close enough to the day's own, nearest first."""
+    planned = [a.location for a, _ in visits if a.location]
+    ranked = []
+    for number, activity in enumerate(spare):
+        assert activity.location is not None  # noqa: S101 - only located activities are spare
+        away = min((distance_km(activity.location, p) for p in planned), default=0.0)
+        if away <= FILLER_DISTANCE_KM:
+            ranked.append((away, number, activity))
+    return [activity for _, _, activity in sorted(ranked)[:FILLERS_TRIED]]
+
+
+async def _add_one(
+    day: Day,
+    window: tuple[time, time],
+    visits: list[tuple[Activity, int]],
+    spare: list[Activity],
+    routes: "_Routes",
+) -> tuple[Day, list[tuple[Activity, int]], Activity] | None:
+    """The day with one more place that leaves the least free time, or None if none fits."""
+    best = None
+    least = _free_time(day, window)
+    for activity in _nearest(visits, spare):
+        for position in range(len(visits) + 1):
+            longer = [*visits[:position], (activity, FILLER_MINUTES), *visits[position:]]
+            built, skipped = await build_day(day.date, window, longer, routes)
+            if skipped or activity.name not in _placed(built):
+                continue
+            if activity.closes is None and any(
+                i.name == activity.name and i.end > FILLER_UNKNOWN_UNTIL for i in built.items
+            ):
+                continue
+            free = _free_time(built, window)
+            if free < least:
+                best, least = (built, longer, activity), free
+    return best
+
+
+async def fill_gaps(
+    days: list[Day],
+    windows: list[tuple[time, time]],
+    visits: list[list[tuple[Activity, int]]],
+    spare: list[Activity],
+    routes: "_Routes",
+) -> list[Day]:
+    """Add spare places one at a time, always to the day with the most free time."""
+    days, visits, spare = list(days), list(visits), list(spare)
+    stuck: set[int] = set()
+    while spare:
+        open_days = [
+            n for n, day in enumerate(days) if n not in stuck and free_gaps(day, windows[n])
+        ]
+        if not open_days:
+            break
+        number = max(open_days, key=lambda n: _free_time(days[n], windows[n]))
+        added = await _add_one(days[number], windows[number], visits[number], spare, routes)
+        if added is None:
+            stuck.add(number)
+            continue
+        days[number], visits[number], activity = added
+        spare.remove(activity)
+    return days
+
+
+def mark_free_time(day: Day, window: tuple[time, time]) -> Day:
+    """Say so where a long gap is left, so that it does not look like a mistake."""
+    free = [
+        ScheduleItem(
+            kind=ItemKind.FREE,
+            name="free time",
+            start=_clock(start),
+            end=_clock(end),
+            notes=("no other place was found that fits here",),
+        )
+        for start, end in free_gaps(day, window)
+    ]
+    items = sorted((*day.items, *free), key=lambda item: item.start)
+    return Day(date=day.date, items=tuple(items))
+
+
 def _describe(key: str, activity: Activity) -> str:
     assert activity.location is not None  # noqa: S101 - only located activities are listed
     hours = "unknown"
@@ -307,7 +415,8 @@ class ItineraryAgent:
         proposed = {d.day: d.visits for d in reply.output.days}
         routes = _Routes(self._maps, warnings)
         days: list[Day] = []
-        unscheduled: list[Unscheduled] = []
+        why_not: dict[str, str] = {}
+        chosen: list[list[tuple[Activity, int]]] = []
         used: set[str] = set()
         for number, window in enumerate(windows, start=1):
             visits = []
@@ -320,11 +429,18 @@ class ItineraryAgent:
             day = requirements.start_date + timedelta(days=number - 1)
             built, skipped = await build_day(day, window, visits, routes)
             days.append(built)
-            unscheduled += skipped
-        unscheduled += [
-            Unscheduled(name=a.name, reason="not chosen")
-            for key, a in located.items()
-            if key not in used
+            why_not |= {one.name: one.reason for one in skipped}
+            chosen.append([v for v in visits if v[0].name in _placed(built)])
+        planned_names = {name for built in days for name in _placed(built)}
+        spare = [a for a in located.values() if a.name not in planned_names]
+        if planned_names:  # a proposal that placed nothing is a failure, not a blank to fill
+            days = await fill_gaps(days, windows, chosen, spare, routes)
+        days = [mark_free_time(built, window) for built, window in zip(days, windows, strict=True)]
+        planned_names = {name for built in days for name in _placed(built)}
+        unscheduled = [
+            Unscheduled(name=a.name, reason=why_not.get(a.name, "not chosen"))
+            for a in located.values()
+            if a.name not in planned_names
         ]
         unscheduled += [
             Unscheduled(name=a.name, reason="its location is not known")

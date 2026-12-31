@@ -24,6 +24,7 @@ TravelTimes = Callable[[Place, Place], int | None]
 class ItemKind(StrEnum):
     ACTIVITY = "activity"
     MEAL = "meal"
+    FREE = "free"  # a long gap nothing was found for
 
 
 class ScheduleItem(Contract):
@@ -85,6 +86,8 @@ def check_schedule(
         previous: ScheduleItem | None = None  # the last item with a place
         meals_since = 0
         for item in ordered:
+            if item.kind is ItemKind.FREE:
+                continue  # nothing happens in it, so it is free for travelling too
             if item.end <= item.start:
                 report(Problem.BAD_TIMES, day, item, f"{item.start:%H:%M} to {item.end:%H:%M}")
             if latest is not None and item.start < latest.end:

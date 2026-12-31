@@ -114,7 +114,7 @@ def test_both_versions_find_the_same_things_from_the_same_pages(tmp_path: Path) 
         for key in ("transport_priced", "stays_priced", "activities", "unsupported", "failed"):
             assert single[key] == multi[key], key
         assert (multi["model_calls"], single["model_calls"]) == (4, 1)
-        assert (multi["planned"], single["planned"]) == (2, 1)
+        assert (multi["planned"], single["planned"]) == (2, 2)  # code adds the one left out
 
         trips = [{"id": "T1", "multi": multi, "single": single}]
         text = render(trips, model="fake", search_cost=Decimal("0.06"))

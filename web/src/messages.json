@@ -35,6 +35,8 @@
 
   { "en": "^lunch$", "vi": "ăn trưa" },
   { "en": "^dinner$", "vi": "ăn tối" },
+  { "en": "^free time$", "vi": "thời gian tự do" },
+  { "en": "^no other place was found that fits here$", "vi": "không tìm được địa điểm nào khác phù hợp" },
   { "en": "^place not chosen$", "vi": "chưa chọn địa điểm" },
   { "en": "^opening hours are not verified$", "vi": "giờ mở cửa chưa được kiểm chứng" },
   { "en": "^travel time is not verified$", "vi": "thời gian di chuyển chưa được kiểm chứng" },

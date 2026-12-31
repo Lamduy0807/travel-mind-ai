@@ -122,7 +122,7 @@ function Itinerary({ plan, t, language }: Props) {
                   </time>
                   <div>
                     <strong>
-                      {item.kind === "meal" ? translate(item.name, language) : item.name}
+                      {item.kind === "activity" ? item.name : translate(item.name, language)}
                     </strong>
                     {item.travel_minutes !== null && (
                       <p className="note">{t.travel(item.travel_minutes)}</p>

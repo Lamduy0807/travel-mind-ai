@@ -230,6 +230,21 @@ def _merge(found: list[Activity], destination: str) -> list[Activity]:
     )[:MAX_ACTIVITIES]
 
 
+# Words pages put before a name that the map often does not have.
+_PREFIXES = ("khu du lịch ", "khu cắm trại ", "khu vui chơi ", "điểm du lịch ", "ngọn ")
+
+
+def map_queries(name: str, destination: str) -> list[str]:
+    """What to ask the map, most exact first: the name, then without the words around it."""
+    plain = " ".join(name.split())
+    bare = re.sub(rf"\s*{re.escape(destination)}$", "", plain, flags=re.IGNORECASE) or plain
+    names = [plain, bare]
+    for prefix in _PREFIXES:
+        if bare.casefold().startswith(prefix):
+            names.append(bare[len(prefix) :])
+    return list(dict.fromkeys(f"{n}, {destination}" for n in names if n))
+
+
 def _flags(activity: Activity) -> Activity:
     flags = []
     if activity.opening_hours is None:
@@ -377,12 +392,13 @@ class ActivityAgent:
                 if found and centre is None:
                     warnings.append("map: the destination was not found")
                 for activity in found if centre else []:
-                    place = await self._maps.find_place(f"{activity.name}, {trip.destination}")
-                    if (
-                        centre is None
-                        or place is None
-                        or distance_km(centre, place) > MAX_DISTANCE_KM
-                    ):
+                    place = None
+                    for query in map_queries(activity.name, trip.destination):
+                        match = await self._maps.find_place(query)
+                        if centre and match and distance_km(centre, match) <= MAX_DISTANCE_KM:
+                            place = match
+                            break
+                    if place is None:
                         continue
                     source = place.source.model_copy(update={"id": f"map-{len(located) + 1}"})
                     sources[source.id] = source

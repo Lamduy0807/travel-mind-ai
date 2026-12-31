@@ -70,7 +70,7 @@ export interface Activity {
 }
 
 export interface ScheduleItem {
-  kind: "activity" | "meal";
+  kind: "activity" | "meal" | "free";
   name: string;
   start: string;
   end: string;
