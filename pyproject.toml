@@ -29,6 +29,7 @@ packages = ["src/travelmind"]
 [tool.ruff]
 line-length = 100
 target-version = "py312"
+extend-exclude = [".claude"]  # Claude Code skills are not project code
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "ASYNC", "S", "DTZ", "SIM", "RUF"]

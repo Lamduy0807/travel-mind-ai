@@ -1,7 +1,7 @@
 """The planning graph. Today: read the request, ask if needed, then research in parallel.
 
                       .-> research ------.
-START -> extract -----+-> transport -----+-> combine -> END
+START -> extract -----+-> transport -----+-> combine -> itinerary -> END
             ^  |      +-> accommodation -+
             |  v      '-> activities ----'
           ask_user
@@ -22,7 +22,8 @@ from pydantic import BaseModel
 
 from travelmind.agents import ResearchAgent
 from travelmind.agents.accommodation import AccommodationAgent
-from travelmind.agents.activities import ActivityAgent
+from travelmind.agents.activities import ActivityAgent, ActivityData
+from travelmind.agents.itinerary import ItineraryAgent
 from travelmind.agents.transport import TransportAgent
 from travelmind.contracts import AgentResult, AgentStatus, TripRequirements
 from travelmind.extraction import Extraction, TripDraft, extract_requirements
@@ -94,6 +95,18 @@ def build_graph(
         warnings = [f"{n}: {warning}" for n in AGENTS for warning in results[n]["warnings"]]
         return {"warnings": warnings, "failed_agents": failed}
 
+    async def itinerary(state: TravelState) -> TravelState:
+        trip = TripRequirements.model_validate(state["requirements"])
+        try:
+            found = AgentResult[ActivityData].model_validate(state["activities"]).data
+            activities = (*found.activities, *found.unlocated) if found else ()
+            done = await ItineraryAgent(llm, maps).run(trip, activities)
+            result = done.model_dump(mode="json")
+        except Exception as error:  # the research results must survive a planning fault
+            result = _no_result("itinerary", f"it stopped with {type(error).__name__}")
+        warnings = [f"itinerary: {warning}" for warning in result["warnings"]]
+        return {"itinerary": result, "warnings": state["warnings"] + warnings}
+
     async def extract(state: TravelState) -> TravelState:
         if state.get("requirements"):
             return {}  # the caller already gave structured requirements
@@ -136,9 +149,11 @@ def build_graph(
     for name in AGENTS:
         builder.add_node(name, agent_step(name))
     builder.add_node("combine", combine)
+    builder.add_node("itinerary", itinerary)
     builder.add_edge(START, "extract")
     builder.add_conditional_edges("extract", after_extract, ["ask_user", *AGENTS, END])
     builder.add_edge("ask_user", "extract")
     builder.add_edge(list(AGENTS), "combine")  # waits for all four
-    builder.add_edge("combine", END)
+    builder.add_edge("combine", "itinerary")
+    builder.add_edge("itinerary", END)
     return builder.compile(checkpointer=checkpointer)

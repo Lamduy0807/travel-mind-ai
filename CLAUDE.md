@@ -37,6 +37,7 @@ uv run pytest tests/unit             # unit tests only
 uv run pytest -m live                # live external calls, only on request
 uv run python scripts/plan.py --fake "x" --stop-after-extract  # workflow demo, free
 uv run python scripts/budget.py examples/budget.json  # budget calculator, free
+uv run python scripts/check_schedule.py  # schedule checks on a made-up broken plan, free
 uv run python scripts/maps_weather.py  # live route and weather, free services
 uv run python scripts/transport.py "TP.HCM" "Đà Lạt"  # live transport options (about $0.03)
 uv run python scripts/stays.py "Đà Lạt" --bedrooms 3  # live stay search (about $0.03)

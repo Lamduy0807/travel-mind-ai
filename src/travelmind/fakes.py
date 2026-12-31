@@ -19,29 +19,46 @@ QUOTES = (
 )
 ANSWERS: dict[str, dict[str, Any]] = {
     "research_facts": {
-        "finding_id": "f1",
-        "subject": "Example Lake",
-        "attribute": "price",
-        "evidence": "free to visit",
+        "selections": [
+            {
+                "finding_id": "f1",
+                "subject": "Example Lake",
+                "attribute": "price",
+                "evidence": "free to visit",
+            }
+        ]
     },
     "transport_options": {
-        "finding_id": "f2",
-        "mode": "bus",
-        "operator": None,
-        "price_evidence": "costs 100,000 VND",
+        "selections": [
+            {
+                "finding_id": "f2",
+                "mode": "bus",
+                "operator": None,
+                "price_evidence": "costs 100,000 VND",
+            }
+        ]
     },
     "accommodation_listings": {
-        "finding_id": "f3",
-        "name": "Example House",
-        "bedroom_evidence": "3 phòng ngủ",
-        "price_evidence": "900,000 VND/đêm",
+        "selections": [
+            {
+                "finding_id": "f3",
+                "name": "Example House",
+                "bedroom_evidence": "3 phòng ngủ",
+                "price_evidence": "900,000 VND/đêm",
+            }
+        ]
     },
     "activity_listings": {
-        "finding_id": "f1",
-        "name": "Example Lake",
-        "hours_evidence": None,
-        "fee_evidence": None,
+        "selections": [
+            {
+                "finding_id": "f1",
+                "name": "Example Lake",
+                "hours_evidence": None,
+                "fee_evidence": None,
+            }
+        ]
     },
+    "plan_itinerary": {"days": [{"day": 1, "visits": [{"activity_id": "a1", "minutes": 90}]}]},
 }
 
 
@@ -64,7 +81,7 @@ class _DemoLLM(FakeLLMClient):
                 "guest_count": 2,
             }
         else:
-            answer = {"selections": [ANSWERS[purpose]]}
+            answer = ANSWERS[purpose]
         self.answers = [answer]
         return await super().generate(purpose=purpose, output_type=output_type, **kwargs)
 

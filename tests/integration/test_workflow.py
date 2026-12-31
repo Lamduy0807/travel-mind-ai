@@ -47,7 +47,7 @@ class RoutedLLM(FakeLLMClient):
         if purpose == "extract_requirements":
             self.answers = [self.extractions.pop(0)]
         else:
-            self.answers = [{"selections": [ANSWERS[purpose]]}]
+            self.answers = [ANSWERS[purpose]]
         return await super().generate(purpose=purpose, output_type=output_type, **kwargs)
 
     @property
@@ -77,7 +77,7 @@ def scenario(url: URL, body: Callable[[Make], Awaitable[Any]]) -> Any:
 
 def test_a_stopped_run_resumes_without_repeating_finished_steps(empty_database: URL) -> None:
     async def first(make: Make) -> None:
-        llm = RoutedLLM(draft().model_dump())
+        llm = RoutedLLM(draft(origin="Example City", destination="Example Town").model_dump())
         outcome = await make(llm).start(
             "r1", today=TODAY, text="Đi Đà Lạt", pause_before=list(AGENTS)
         )
@@ -104,7 +104,7 @@ def test_agents_that_finished_are_not_run_again_after_a_timeout(empty_database: 
         outcome = await make(llm).resume("r1")
 
         assert outcome.next_step is None
-        assert llm.purposes == ["transport_options"]
+        assert llm.purposes == ["plan_itinerary", "transport_options"]
         assert outcome.state["failed_agents"] == []
 
     scenario(empty_database, body)
@@ -120,6 +120,9 @@ def test_all_four_agents_report(empty_database: URL) -> None:
         assert llm.purposes == AGENT_PURPOSES
         assert all(outcome.state[name]["facts"] for name in AGENTS)  # type: ignore[literal-required]
         assert outcome.state["failed_agents"] == []
+        assert outcome.state["itinerary"]["status"] == "success"
+        first_day = outcome.state["itinerary"]["data"]["days"][0]["items"]
+        assert [item["name"] for item in first_day] == ["lunch", "Example Lake", "dinner"]
 
     scenario(empty_database, body)
 

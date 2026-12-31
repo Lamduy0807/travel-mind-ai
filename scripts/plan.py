@@ -6,7 +6,7 @@ uv run python scripts/plan.py --resume <run id> --answer "5 người"    # answe
 uv run python scripts/plan.py "..." --disable transport              # run without one agent
 
 Add --fake to try stopping and resuming for free, with made-up answers. Without it, a full run
-costs about US$0.11 (four agents, two web searches each).
+costs about US$0.12 (four agents with two web searches each, then the itinerary).
 """
 
 import argparse
@@ -41,6 +41,28 @@ def fake_services() -> tuple[LLMClient, SearchProvider, MapProvider]:
     return demo_llm(), demo_search(), demo_maps()
 
 
+def show_days(result: dict[str, Any]) -> None:
+    data = result["data"]
+    if not data:
+        print("no itinerary")
+        return
+    for day in data["days"]:
+        print(f"\n{day['date']}")
+        for item in day["items"]:
+            travel = item["travel_minutes"]
+            notes = [f"about {travel} min by car"] if travel is not None else []
+            notes += item["notes"]
+            extra = f"  ({'; '.join(notes)})" if notes else ""
+            print(f"  {item['start'][:5]}-{item['end'][:5]}  {item['name']}{extra}")
+    if data["unscheduled"]:
+        print("\nNot scheduled:")
+        for left in data["unscheduled"]:
+            print(f"  {left['name']}: {left['reason']}")
+    print("Assumed: " + "; ".join(data["assumptions"]))
+    for problem in data["violations"]:
+        print(f"Problem {problem['day']} {problem['item']}: {problem['problem']}")
+
+
 def show(run_id: str, outcome: WorkflowOutcome) -> None:
     state: Any = outcome.state
     print(f"run id: {run_id}")
@@ -56,6 +78,7 @@ def show(run_id: str, outcome: WorkflowOutcome) -> None:
         for name in AGENTS:
             result = state[name]
             print(f"  {name:13} {result['status']:8} {len(result['facts'])} fact(s)")
+        show_days(state["itinerary"])
         for warning in state["warnings"]:
             print(f"Warning: {warning}")
         if len(state["failed_agents"]) == len(AGENTS):

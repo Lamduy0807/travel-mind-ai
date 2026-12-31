@@ -20,6 +20,7 @@ class TravelState(TypedDict, total=False):
     transport: dict[str, Any]
     accommodation: dict[str, Any]
     activities: dict[str, Any]
+    itinerary: dict[str, Any]
 
     warnings: list[str]
     failed_agents: list[str]
