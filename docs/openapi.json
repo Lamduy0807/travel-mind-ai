@@ -369,6 +369,18 @@
           "action": {
             "$ref": "#/components/schemas/Action"
           },
+          "departure_time": {
+            "anyOf": [
+              {
+                "format": "time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Departure Time"
+          },
           "motorbike": {
             "anyOf": [
               {
@@ -388,6 +400,18 @@
             },
             "title": "Remove",
             "type": "array"
+          },
+          "return_time": {
+            "anyOf": [
+              {
+                "format": "time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Return Time"
           },
           "text": {
             "anyOf": [
@@ -1065,6 +1089,18 @@
               }
             ]
           },
+          "departure_time": {
+            "anyOf": [
+              {
+                "format": "time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Departure Time"
+          },
           "destination": {
             "maxLength": 200,
             "minLength": 1,
@@ -1098,6 +1134,18 @@
             "minLength": 1,
             "title": "Origin",
             "type": "string"
+          },
+          "return_time": {
+            "anyOf": [
+              {
+                "format": "time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Return Time"
           },
           "start_date": {
             "format": "date",
@@ -1151,6 +1199,18 @@
               }
             ]
           },
+          "departure_time": {
+            "anyOf": [
+              {
+                "format": "time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Departure Time"
+          },
           "destination": {
             "maxLength": 200,
             "minLength": 1,
@@ -1184,6 +1244,18 @@
             "minLength": 1,
             "title": "Origin",
             "type": "string"
+          },
+          "return_time": {
+            "anyOf": [
+              {
+                "format": "time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Return Time"
           },
           "start_date": {
             "format": "date",

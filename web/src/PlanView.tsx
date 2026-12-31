@@ -3,6 +3,7 @@ import { Badge, Cited } from "./Evidence";
 import { amount, clock, day, range } from "./format";
 import type { Language, Words } from "./i18n";
 import { isMotorbike } from "./Motorbike";
+import { isTimetabled } from "./Times";
 import { translate } from "./translate";
 
 type Props = { plan: Snapshot; t: Words; language: Language };
@@ -59,6 +60,11 @@ function TripSummary({
     [t.transport, trip.transport_preference ?? t.none],
     [t.stay, stay || t.none],
   ];
+  if (trip.departure_time) {
+    const flies = isTimetabled(trip.transport_preference ?? "");
+    rows.push([flies ? t.arrivalTime : t.departureTime, clock(trip.departure_time)]);
+  }
+  if (trip.return_time) rows.push([t.returnTime, clock(trip.return_time)]);
   return (
     <section className="card">
       <h2>{t.trip}</h2>

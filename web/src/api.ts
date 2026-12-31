@@ -125,6 +125,8 @@ export interface Requirements {
   budget_per_person: { minimum: string | null; maximum: string; currency: string } | null;
   transport_preference: string | null;
   motorbike?: MotorbikeInput | null;
+  departure_time?: string | null;
+  return_time?: string | null;
   accommodation: { type: string | null; minimum_bedrooms: number | null } | null;
 }
 
@@ -173,7 +175,11 @@ export interface Step {
 
 export type Decision =
   | { action: "approve" | "reject" }
-  | { action: "change"; text?: string; remove: string[]; motorbike?: MotorbikeInput };
+  | { action: "change"; text?: string; remove: string[];
+      motorbike?: MotorbikeInput;
+      departure_time?: string;
+      return_time?: string;
+    };
 
 export class ApiError extends Error {
   constructor(

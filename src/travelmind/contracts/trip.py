@@ -1,6 +1,6 @@
 """What the organizer wants from a trip."""
 
-from datetime import date, timedelta
+from datetime import date, time, timedelta
 from enum import StrEnum
 from typing import Any, Self
 
@@ -67,6 +67,17 @@ class TripRequirements(Contract):
     transport_preference: ShortText | None = None
     accommodation: AccommodationPreference | None = None
     motorbike: Motorbike | None = None
+    # Local clock times. departure_time is when the group leaves the origin, or, for a flight or a
+    # train, when it arrives. return_time is when it leaves the destination.
+    departure_time: time | None = None
+    return_time: time | None = None
+
+    @field_validator("departure_time", "return_time")
+    @classmethod
+    def _local_time(cls, value: time | None) -> time | None:
+        if value is not None and value.tzinfo is not None:
+            raise ValueError("give a local time without a time zone")
+        return value
 
     @field_validator("start_date")
     @classmethod

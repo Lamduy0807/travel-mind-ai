@@ -1,5 +1,6 @@
 """What a requested change means: which work has to be done again. Code only."""
 
+from datetime import time
 from enum import StrEnum
 from typing import Self
 
@@ -24,13 +25,17 @@ class Decision(Contract):
     text: str | None = Field(default=None, min_length=1, max_length=1000)  # "7 triệu mỗi người"
     remove: tuple[ShortText, ...] = ()  # activity names to leave out
     motorbike: Motorbike | None = None  # prices for riding there
+    departure_time: time | None = None
+    return_time: time | None = None
 
     @model_validator(mode="after")
     def _change_says_what(self) -> Self:
-        wants = self.text is not None or bool(self.remove) or self.motorbike is not None
+        given = (self.text, self.motorbike, self.departure_time, self.return_time)
+        wants = bool(self.remove) or any(value is not None for value in given)
         if wants is not (self.action is Action.CHANGE):
             raise ValueError(
-                "a change, and only a change, needs text or activities to remove, or prices"
+                "a change, and only a change, needs text or activities to remove"
+                " (or prices or times)"
             )
         return self
 
@@ -57,7 +62,12 @@ def agents_to_rerun(old: TripRequirements, new: TripRequirements) -> list[str]:
 
 
 def needs_new_days(old: TripRequirements, new: TripRequirements) -> bool:
-    return bool({"destination", "start_date", "duration_days"} & set(changed_fields(old, new)))
+    changed = set(changed_fields(old, new))
+    moves = {"destination", "start_date", "duration_days", "departure_time", "return_time"}
+    # With a departure time, how and from where the group travels decides when it arrives.
+    if new.departure_time is not None:
+        moves |= {"origin", "transport_preference"}
+    return bool(moves & changed)
 
 
 def draft_from(requirements: TripRequirements, language: str) -> TripDraft:

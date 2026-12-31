@@ -135,7 +135,9 @@ def build_graph(
         trip = TripRequirements.model_validate(state["requirements"])
         try:
             activities = tuple(a for a in _activities(state) if a.name not in excluded)
-            done = await ItineraryAgent(llm, maps).run(trip, activities)
+            transport = AgentResult[TransportData].model_validate(state["transport"]).data
+            road = transport.road if transport else None
+            done = await ItineraryAgent(llm, maps).run(trip, activities, road)
             return done.model_dump(mode="json")
         except Exception as error:  # the research results must survive a planning fault
             return _no_result("itinerary", f"it stopped with {type(error).__name__}")
@@ -280,11 +282,14 @@ def build_graph(
             if read.requirements is None:
                 problems.append(f"the change was not applied: {read.question}")
             else:
-                # The request in words carries no prices, so keep the ones already entered.
-                new = read.requirements.model_copy(update={"motorbike": old.motorbike})
+                # The request in words carries no prices or times, so keep the ones already entered.
+                kept = ("motorbike", "departure_time", "return_time")
+                new = read.requirements.model_copy(update={k: getattr(old, k) for k in kept})
                 update["draft"] = read.draft.model_dump(mode="json")
-        if decision.motorbike is not None:
-            new = new.model_copy(update={"motorbike": decision.motorbike})
+        entered = ("motorbike", "departure_time", "return_time")
+        new = new.model_copy(
+            update={k: v for k in entered if (v := getattr(decision, k)) is not None}
+        )
         if new != old:
             update["requirements"] = new.model_dump(mode="json")
             notes += [f"changed {name}" for name in changed_fields(old, new)]

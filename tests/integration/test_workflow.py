@@ -4,7 +4,7 @@ import asyncio
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
-from datetime import date
+from datetime import date, time
 from decimal import Decimal
 from typing import Any
 
@@ -371,6 +371,25 @@ def test_a_motorbike_trip_takes_a_fuel_price_later_without_any_model(empty_datab
         assert llm.purposes == []
         assert changed.awaiting_version == 2
         assert "transport" in changed.state["budget"]["by_category"]
+
+    scenario(empty_database, body)
+
+
+def test_new_times_plan_the_days_again_without_new_searches(empty_database: URL) -> None:
+    async def body(make: Make) -> None:
+        llm = RoutedLLM()
+        workflow = make(llm)
+        await workflow.start("r1", today=TODAY, requirements=TRIP)
+        llm.requests.clear()
+
+        changed = await workflow.resume(
+            "r1", decision=Decision(action=Action.CHANGE, departure_time=time(6))
+        )
+
+        assert llm.purposes == ["plan_itinerary"]
+        assert changed.awaiting_version == 2
+        assumed = changed.state["itinerary"]["data"]["assumptions"]
+        assert assumed[0].startswith("you leave at 06:00 and arrive around")
 
     scenario(empty_database, body)
 

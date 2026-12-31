@@ -6,12 +6,14 @@ opening hours, leaves time to travel, and checks the result. Its only tool is th
 
 import asyncio
 import math
+import re
 import time as timer
 from datetime import date, time, timedelta
 
 from pydantic import BaseModel
 
 from travelmind.agents.activities import Activity
+from travelmind.agents.text import fold
 from travelmind.contracts import (
     AgentResult,
     AgentStatus,
@@ -33,7 +35,7 @@ from travelmind.schedule import (
 from travelmind.tools.http import ProviderError
 from travelmind.tools.maps import MapProvider, Place, Route
 
-# Planning assumptions, not facts. No source gives arrival times yet.
+# Planning assumptions, not facts, used when the organizer gives no times.
 ARRIVE_BY = time(12, 0)
 LEAVE_FROM = time(15, 0)
 DAY_START = time(8, 0)
@@ -90,11 +92,57 @@ def _round_up(value: int) -> int:
     return math.ceil(value / 5) * 5
 
 
-def day_window(number: int, trip: TripRequirements) -> tuple[time, time]:
+_TIMETABLED = re.compile(r"\b(may bay|flights?|fly|plane|tau|train)\b")
+_NOT_TIMETABLED = re.compile(
+    r"\b(khong|not|no)( (di|dung|bang|by|a))? (may bay|flight|plane|tau|train)"
+)
+
+
+def timetabled(trip: TripRequirements) -> bool:
+    """A flight or a train: the road says nothing about how long the journey takes."""
+    wish = fold(trip.transport_preference or "")
+    return bool(_TIMETABLED.search(wish)) and not _NOT_TIMETABLED.search(wish)
+
+
+def arrival_time(trip: TripRequirements, road: Route | None) -> time | None:
+    """When the group gets there, or None when the organizer's time cannot tell."""
+    leaving = trip.departure_time
+    if leaving is None or timetabled(trip):
+        return leaving
+    if road is None:
+        return None
+    arrival = _round_up(minutes(leaving) + travel_needed(road.duration_minutes))
+    return _clock(min(arrival, 23 * 60 + 59))  # arriving the next day leaves nothing of the first
+
+
+def day_window(
+    number: int, trip: TripRequirements, arrival: time | None = None
+) -> tuple[time, time]:
     """When things can be planned on day 1, 2 and so on."""
-    start = ARRIVE_BY if number == 1 else DAY_START
-    end = LEAVE_FROM if number == trip.duration_days and number > 1 else DAY_END
+    start = DAY_START
+    if number == 1:
+        start = max(arrival, DAY_START) if arrival else ARRIVE_BY
+    end = DAY_END
+    if number == trip.duration_days:
+        if trip.return_time:
+            end = trip.return_time
+        elif number > 1:
+            end = LEAVE_FROM
     return start, end
+
+
+def _arriving(trip: TripRequirements, arrival: time | None) -> str:
+    if arrival is None:
+        return f"you arrive by {ARRIVE_BY:%H:%M} on the first day"
+    if timetabled(trip):
+        return f"you arrive at {arrival:%H:%M} on the first day"
+    return f"you leave at {trip.departure_time:%H:%M} and arrive around {arrival:%H:%M}"
+
+
+def _leaving(trip: TripRequirements) -> str:
+    if trip.return_time:
+        return f"you leave at {trip.return_time:%H:%M} on the last day"
+    return f"you leave from {LEAVE_FROM:%H:%M} on the last day"
 
 
 class _Routes:
@@ -136,7 +184,8 @@ async def build_day(
     previous: Place | None = None
     items: list[ScheduleItem] = []
     skipped: list[Unscheduled] = []
-    meals = list(MEALS)
+    # A meal whose time is over before the day starts is not planned.
+    meals = [meal for meal in MEALS if minutes(meal[2]) > start]
 
     def eat(name: str, earliest: time) -> None:
         nonlocal cursor
@@ -222,7 +271,10 @@ class ItineraryAgent:
         self._maps = maps
 
     async def run(
-        self, requirements: TripRequirements, activities: tuple[Activity, ...]
+        self,
+        requirements: TripRequirements,
+        activities: tuple[Activity, ...],
+        road: Route | None = None,
     ) -> AgentResult[ItineraryData]:
         started = timer.perf_counter()
         warnings: list[str] = []
@@ -230,7 +282,12 @@ class ItineraryAgent:
         if not located:
             return self._failed("there are no activities with a location to plan", started)
 
-        windows = [day_window(n, requirements) for n in range(1, requirements.duration_days + 1)]
+        arrival = arrival_time(requirements, road)
+        if requirements.departure_time and arrival is None:
+            warnings.append("the departure time was not used: the travel time there is not known")
+        windows = [
+            day_window(n, requirements, arrival) for n in range(1, requirements.duration_days + 1)
+        ]
         available = "\n".join(
             f"Day {n}: from {a:%H:%M} to {b:%H:%M}" for n, (a, b) in enumerate(windows, start=1)
         )
@@ -295,8 +352,8 @@ class ItineraryAgent:
                 unscheduled=tuple(unscheduled),
                 violations=tuple(violations),
                 assumptions=(
-                    f"you arrive by {ARRIVE_BY:%H:%M} on the first day",
-                    f"you leave from {LEAVE_FROM:%H:%M} on the last day",
+                    _arriving(requirements, arrival),
+                    _leaving(requirements),
                     "the time to and from your accommodation is not included",
                 ),
             ),
