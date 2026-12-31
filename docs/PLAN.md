@@ -92,7 +92,7 @@ Goal: the complete Da Lat scenario (§6), from request to approved plan.
 | T2.8 | Itinerary Agent and code-based schedule checks | Overlaps and impossible travel times are detected | done |
 | T2.9 | Reviewer with targeted revision and a maximum number of rounds | An over-budget plan is sent back to the right agent and then stops | done |
 | T2.10 | Approval step, versioned itineraries, and re-planning | Approve, reject or change a plan; older versions remain | done |
-| T2.11 | Background execution and live progress (SSE) | Start a plan and watch each step without a blocked request | todo |
+| T2.11 | Background execution and live progress (SSE) | Start a plan and watch each step without a blocked request | done |
 | T2.12 | Web app: trip form, progress, itinerary, budget, approval, both languages | You plan the Da Lat trip fully in the browser | todo |
 | T2.13 | Compare single-agent and multi-agent versions; grow the evaluation set to about 40 cases | Report on quality, cost and latency | todo |
 

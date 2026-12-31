@@ -12,7 +12,8 @@ from sqlalchemy import URL
 from tests.integration.test_database import alembic_config
 from tests.unit.test_extraction import draft
 from tests.unit.test_research_agent import FakeSearch, found, pick
-from travelmind.api.app import Services, create_app, get_services, get_today, get_user_id
+from travelmind.api.app import Services, create_app, get_services
+from travelmind.api.dependencies import get_today, get_user_id
 from travelmind.config import Settings
 from travelmind.llm import FakeLLMClient, LLMError, UsageLog
 from travelmind.tools import SearchError

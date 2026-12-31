@@ -25,7 +25,8 @@ The plan, task list and task status are in `docs/PLAN.md`. Read it before starti
 uv sync                              # install dependencies
 npm --prefix web install             # install web packages
 npm --prefix web run dev             # web page at http://127.0.0.1:5173 (API must be running)
-docker compose up -d --wait          # start the database (tests need it)
+docker compose up -d --wait          # start the database and Redis (tests need them)
+uv run python scripts/worker.py      # runs background plans (--fake for free, made-up answers)
 uv run alembic upgrade head          # apply migrations
 uv run alembic revision -m "..."     # new migration
 docker compose down                  # stop the database, keeping data

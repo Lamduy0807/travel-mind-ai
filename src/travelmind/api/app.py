@@ -8,7 +8,7 @@ import uuid
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta, timezone
+from datetime import date
 from decimal import Decimal
 from typing import Annotated
 
@@ -20,6 +20,8 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from travelmind.agents import ResearchAgent
+from travelmind.api import plans
+from travelmind.api.dependencies import get_today, get_user_id
 from travelmind.api.schemas import (
     AgentRunOut,
     CreateTrip,
@@ -28,15 +30,15 @@ from travelmind.api.schemas import (
     SourceOut,
     TripOut,
 )
-from travelmind.config import LOCAL_USER, Settings
+from travelmind.config import Settings
 from travelmind.contracts import TripRequirements
+from travelmind.db.itineraries import ItineraryStore
+from travelmind.db.jobs import JobStore
 from travelmind.db.models import AgentRun, SourceRow, Trip
 from travelmind.extraction import Extraction, extract_requirements
+from travelmind.jobs.queue import TaskiqQueue, create_broker
 from travelmind.llm import CallRecord, ClaudeClient, LLMClient, LLMError, UsageLog
 from travelmind.tools import ClaudeWebSearch, SearchProvider
-
-VIETNAM = timezone(timedelta(hours=7))
-# Everything belongs to this user until login exists.
 
 
 @dataclass
@@ -54,7 +56,13 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.settings = settings
     engine = create_async_engine(settings.database_url(), pool_pre_ping=True)
     app.state.sessions = async_sessionmaker(engine, expire_on_commit=False)
+    app.state.jobs = JobStore(engine)
+    app.state.itineraries = ItineraryStore(settings.database_url())
+    broker = create_broker(settings.redis_url)  # connects only when a job is sent
+    app.state.queue = TaskiqQueue(broker)
     yield
+    await broker.shutdown()
+    await app.state.itineraries.close()
     await engine.dispose()
 
 
@@ -78,14 +86,6 @@ def get_services(request: Request) -> Services:
 async def get_session(request: Request) -> AsyncIterator[AsyncSession]:
     async with request.app.state.sessions() as session:
         yield session
-
-
-def get_user_id() -> uuid.UUID:
-    return LOCAL_USER
-
-
-def get_today() -> date:
-    return datetime.now(VIETNAM).date()
 
 
 Db = Annotated[AsyncSession, Depends(get_session)]
@@ -292,6 +292,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(404, "agent run not found")
         return run
 
+    app.include_router(plans.router)
     return app
 
 

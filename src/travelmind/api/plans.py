@@ -1,0 +1,242 @@
+"""Planning in the background: start a plan, watch its steps, answer and decide."""
+
+import asyncio
+import json
+import logging
+import uuid
+from collections.abc import AsyncIterator
+from datetime import date
+from decimal import Decimal
+from typing import Annotated, Any, Self
+
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+
+from travelmind.api.dependencies import get_today, get_user_id
+from travelmind.contracts import TripRequirements
+from travelmind.db.itineraries import ItineraryStore
+from travelmind.db.jobs import ACTIVE, Job, JobStatus, JobStore
+from travelmind.extraction import Language
+from travelmind.jobs.queue import JobQueue
+from travelmind.orchestration import Action, Decision
+from travelmind.orchestration.replan import MAX_CHANGES
+
+# Each plan costs money, so only this many may be in progress at once.
+MAX_ACTIVE_PLANS = 3
+POLL_SECONDS = 1.0
+MAX_STREAM_SECONDS = 900  # the browser reconnects and continues from the last event
+
+logger = logging.getLogger(__name__)
+router = APIRouter(prefix="/api/v1/plans")
+
+
+class StartPlan(BaseModel):
+    """Send either free text or structured requirements."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    text: str | None = Field(default=None, min_length=1, max_length=2000)
+    requirements: TripRequirements | None = None
+    language: Language = "vi"
+
+    @model_validator(mode="after")
+    def _one_kind_of_input(self) -> Self:
+        if (self.text is None) == (self.requirements is None):
+            raise ValueError("send exactly one of text or requirements")
+        return self
+
+
+class Answer(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    answer: str = Field(min_length=1, max_length=1000)
+
+
+class PlanOut(BaseModel):
+    run_id: str
+    status: JobStatus
+    error: str | None = None
+    cost_usd: Decimal | None = None
+    plan: dict[str, Any] | None = None  # question, requirements, itinerary, budget, warnings
+
+
+class VersionOut(BaseModel):
+    version: int
+    status: str
+    change: str | None
+    content: dict[str, Any]
+
+
+def get_jobs(request: Request) -> JobStore:
+    jobs: JobStore = request.app.state.jobs
+    return jobs
+
+
+def get_queue(request: Request) -> JobQueue:
+    queue: JobQueue = request.app.state.queue
+    return queue
+
+
+def get_itineraries(request: Request) -> ItineraryStore:
+    store: ItineraryStore = request.app.state.itineraries
+    return store
+
+
+Jobs = Annotated[JobStore, Depends(get_jobs)]
+Queue = Annotated[JobQueue, Depends(get_queue)]
+Itineraries = Annotated[ItineraryStore, Depends(get_itineraries)]
+UserId = Annotated[uuid.UUID, Depends(get_user_id)]
+Today = Annotated[date, Depends(get_today)]
+
+
+async def _send(queue: JobQueue, run_id: str) -> None:
+    try:
+        async with asyncio.timeout(5):
+            await queue.send(run_id)
+    except Exception as error:  # the job is saved, and the worker picks it up later
+        logger.warning("could not reach the queue: %s", type(error).__name__)
+
+
+async def _own_job(jobs: JobStore, user_id: uuid.UUID, run_id: str) -> Job:
+    job = await jobs.get(user_id, run_id)
+    if job is None:  # someone else's plan looks the same as no plan
+        raise HTTPException(404, "plan not found")
+    return job
+
+
+def _out(job: Job) -> PlanOut:
+    return PlanOut(
+        run_id=job.run_id,
+        status=job.status,
+        error=job.error,
+        cost_usd=job.cost_usd,
+        plan=job.snapshot,
+    )
+
+
+async def _check_capacity(jobs: JobStore, user_id: uuid.UUID) -> None:
+    if await jobs.active_count(user_id) >= MAX_ACTIVE_PLANS:
+        raise HTTPException(429, f"at most {MAX_ACTIVE_PLANS} plans can be in progress at once")
+
+
+async def _queue_more(
+    jobs: JobStore,
+    queue: JobQueue,
+    user_id: uuid.UUID,
+    run_id: str,
+    expected: JobStatus,
+    command: dict[str, Any] | None,
+) -> PlanOut:
+    await _check_capacity(jobs, user_id)
+    if not await jobs.submit(user_id, run_id, expected=expected, command=command):
+        raise HTTPException(409, f"the plan is no longer {expected.value}")
+    await _send(queue, run_id)
+    return _out(await _own_job(jobs, user_id, run_id))
+
+
+@router.post("", status_code=202, response_model=PlanOut)
+async def start_plan(
+    body: StartPlan, jobs: Jobs, queue: Queue, user_id: UserId, today: Today
+) -> PlanOut:
+    """Returns at once. A live plan takes a minute or two and costs about US$0.11."""
+    command: dict[str, Any] = {"type": "start", "language": body.language}
+    if body.requirements is not None:
+        try:
+            trip = TripRequirements.for_new_trip(body.requirements.model_dump(), today=today)
+        except ValidationError as error:
+            raise HTTPException(422, [e["msg"] for e in error.errors()]) from error
+        command["requirements"] = trip.model_dump(mode="json")
+    else:
+        command["text"] = body.text
+    await _check_capacity(jobs, user_id)
+    run_id = uuid.uuid4().hex
+    await jobs.create(user_id, run_id, command)
+    await _send(queue, run_id)
+    return _out(await _own_job(jobs, user_id, run_id))
+
+
+@router.get("/{run_id}", response_model=PlanOut)
+async def get_plan(run_id: str, jobs: Jobs, user_id: UserId) -> PlanOut:
+    return _out(await _own_job(jobs, user_id, run_id))
+
+
+@router.post("/{run_id}/answer", status_code=202, response_model=PlanOut)
+async def answer_question(
+    run_id: str, body: Answer, jobs: Jobs, queue: Queue, user_id: UserId
+) -> PlanOut:
+    job = await _own_job(jobs, user_id, run_id)
+    if job.status is not JobStatus.WAITING_ANSWER or job.snapshot is None:
+        raise HTTPException(409, "the plan has not asked a question")
+    expect = job.snapshot.get("questions_asked", 0)
+    command = {"type": "answer", "answer": body.answer, "expect": expect}
+    return await _queue_more(jobs, queue, user_id, run_id, JobStatus.WAITING_ANSWER, command)
+
+
+@router.post("/{run_id}/decision", status_code=202, response_model=PlanOut)
+async def decide(run_id: str, body: Decision, jobs: Jobs, queue: Queue, user_id: UserId) -> PlanOut:
+    """Approve, reject or change the version on offer."""
+    job = await _own_job(jobs, user_id, run_id)
+    if job.status is not JobStatus.WAITING_APPROVAL or job.snapshot is None:
+        raise HTTPException(409, "there is no plan waiting for a decision")
+    if body.action is Action.CHANGE and job.snapshot.get("changes", 0) >= MAX_CHANGES:
+        raise HTTPException(409, f"at most {MAX_CHANGES} changes; approve or reject the plan")
+    command = {
+        "type": "decision",
+        "decision": body.model_dump(mode="json"),
+        "expect": job.snapshot["version"],
+    }
+    return await _queue_more(jobs, queue, user_id, run_id, JobStatus.WAITING_APPROVAL, command)
+
+
+@router.post("/{run_id}/retry", status_code=202, response_model=PlanOut)
+async def retry(run_id: str, jobs: Jobs, queue: Queue, user_id: UserId) -> PlanOut:
+    """Continue a failed plan from its last finished step."""
+    await _own_job(jobs, user_id, run_id)
+    return await _queue_more(jobs, queue, user_id, run_id, JobStatus.FAILED, None)
+
+
+@router.get("/{run_id}/versions", response_model=list[VersionOut])
+async def versions(
+    run_id: str, jobs: Jobs, store: Itineraries, user_id: UserId
+) -> list[VersionOut]:
+    await _own_job(jobs, user_id, run_id)
+    return [VersionOut(**vars(v)) for v in await store.versions(user_id, run_id)]
+
+
+def _sse(event: str, data: dict[str, Any], event_id: int | None = None) -> str:
+    prefix = f"id: {event_id}\n" if event_id is not None else ""
+    return f"{prefix}event: {event}\ndata: {json.dumps(data)}\n\n"
+
+
+async def _stream(
+    jobs: JobStore, user_id: uuid.UUID, run_id: str, after: int
+) -> AsyncIterator[str]:
+    """Every step so far and then new ones, until the plan stops working."""
+    for _ in range(int(MAX_STREAM_SECONDS / POLL_SECONDS)):
+        # Status first: events written before it changed are then certain to be included.
+        job = await _own_job(jobs, user_id, run_id)
+        for event in await jobs.events(user_id, run_id, after=after):
+            after = event.id
+            yield _sse("step", {"step": event.step, "status": event.status}, event.id)
+        if job.status not in ACTIVE:
+            yield _sse("status", {"status": job.status.value, "error": job.error})
+            return
+        yield ": waiting\n\n"
+        await asyncio.sleep(POLL_SECONDS)
+
+
+@router.get("/{run_id}/events")
+async def events(
+    run_id: str,
+    jobs: Jobs,
+    user_id: UserId,
+    last_event_id: Annotated[int, Header(ge=0)] = 0,
+) -> StreamingResponse:
+    """Live progress as server-sent events."""
+    await _own_job(jobs, user_id, run_id)
+    return StreamingResponse(
+        _stream(jobs, user_id, run_id, last_event_id),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache"},
+    )

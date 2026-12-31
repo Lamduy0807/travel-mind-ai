@@ -2,7 +2,7 @@
 
 import asyncio
 import uuid
-from collections.abc import AsyncIterator, Collection, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Collection, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import date
@@ -25,6 +25,10 @@ from travelmind.tools import SearchProvider
 from travelmind.tools.maps import MapProvider
 
 TIMEOUT_SECONDS = 600  # the agents, the itinerary and up to two revisions
+
+
+# Told when a step starts and ends: its name and "started", "finished", "waiting" or "failed".
+OnStep = Callable[[str, str], Awaitable[None]]
 
 
 class WorkflowError(Exception):
@@ -80,6 +84,7 @@ class TripWorkflow:
         requirements: TripRequirements | None = None,
         language: str = "vi",
         pause_before: Sequence[str] = (),
+        on_step: OnStep | None = None,
     ) -> WorkflowOutcome:
         if (text is None) == (requirements is None):
             raise WorkflowError("give exactly one of text or requirements")
@@ -95,7 +100,7 @@ class TripWorkflow:
         else:
             assert text is not None  # noqa: S101 - checked above
             state["text"] = text
-        return await self._advance(run_id, state, pause_before)
+        return await self._advance(run_id, state, pause_before, on_step)
 
     async def resume(
         self,
@@ -104,6 +109,7 @@ class TripWorkflow:
         answer: str | None = None,
         decision: Decision | None = None,
         pause_before: Sequence[str] = (),
+        on_step: OnStep | None = None,
     ) -> WorkflowOutcome:
         current = await self.outcome(run_id)
         if current.awaiting_version is not None:
@@ -114,18 +120,18 @@ class TripWorkflow:
             if decision.action is Action.CHANGE and current.state.get("changes", 0) >= MAX_CHANGES:
                 raise WorkflowError(f"at most {MAX_CHANGES} changes; approve or reject the plan")
             step: Command[Any] = Command(resume=decision.model_dump(mode="json"))
-            return await self._advance(run_id, step, pause_before)
+            return await self._advance(run_id, step, pause_before, on_step)
         if decision is not None:
             raise WorkflowError("there is no plan waiting for a decision")
         if current.question is not None:
             if answer is None:
                 return current  # still waiting; nothing to run
-            return await self._advance(run_id, Command(resume=answer), pause_before)
+            return await self._advance(run_id, Command(resume=answer), pause_before, on_step)
         if answer is not None:
             raise WorkflowError("this run is not waiting for an answer")
         if current.next_step is None:
             return current
-        return await self._advance(run_id, None, pause_before)
+        return await self._advance(run_id, None, pause_before, on_step)
 
     async def outcome(self, run_id: str) -> WorkflowOutcome:
         snapshot = await self._graph.aget_state(_config(run_id))
@@ -143,21 +149,36 @@ class TripWorkflow:
         )
 
     async def _advance(
-        self, run_id: str, step_input: Any, pause_before: Sequence[str]
+        self,
+        run_id: str,
+        step_input: Any,
+        pause_before: Sequence[str],
+        on_step: OnStep | None,
     ) -> WorkflowOutcome:
         try:
             async with asyncio.timeout(self._timeout):
-                await self._graph.ainvoke(
+                async for event in self._graph.astream(
                     step_input,
                     _config(run_id),
                     interrupt_before=list(pause_before),
                     durability="sync",  # a step is saved before the next one starts
-                )
+                    stream_mode="tasks",
+                ):
+                    if on_step is not None:
+                        await on_step(event["name"], _progress(event))
         except LLMError as error:
             raise WorkflowError(str(error)) from error
         except TimeoutError as error:
             raise WorkflowError("the workflow timed out") from error
         return await self.outcome(run_id)
+
+
+def _progress(event: Any) -> str:
+    if "triggers" in event:
+        return "started"
+    if event.get("error"):
+        return "failed"
+    return "waiting" if event.get("interrupts") else "finished"
 
 
 def _config(run_id: str) -> RunnableConfig:

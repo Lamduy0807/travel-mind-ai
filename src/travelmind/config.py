@@ -18,6 +18,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
     # Not "localhost": Windows tries IPv6 first, which adds seconds to every connection.
+    redis_url: str = "redis://127.0.0.1:6379/0"
     postgres_host: str = "127.0.0.1"
     postgres_port: int = 5432
     postgres_user: str = "travelmind"
