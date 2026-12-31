@@ -131,7 +131,21 @@ Done next, before Milestones 3 and 4 (decided 2026-12-31).
 | T5.3 | Failure recovery: provider outage, worker crash, stale data | Each failure in §11.3 is demonstrated | done |
 | T5.4 | CI pipeline with the quality gates in §13.5 | A failing test blocks a merge | done |
 | T5.5 | Staging deployment, load test, backup and restore | Staging works; a backup is restored successfully | done |
-| T5.6 | Runbooks, remaining ADRs, final acceptance review (§19) | Every checklist item has evidence | todo |
+| T5.6 | Runbooks, remaining ADRs, final acceptance review (§19) | Every checklist item has evidence | review |
+
+### Milestone 6: Tester feedback
+
+Added 2026-12-31 after trying the staging app. Done in the order listed.
+
+| ID | Task | How you check it | Status |
+|---|---|---|---|
+| T6.1 | Fix opening hours: "10h đêm" is read as 10:00 instead of 22:00 | The phrase from the source gives 06:00–22:00 in a test | todo |
+| T6.2 | Respect a motorbike choice in transport search, budget and travel times | A motorbike trip shows no bus fare; a cost without a source stays missing; a route warning is shown | todo |
+| T6.3 | Optional departure and return times, used to set the first and last day | Changing them changes the hours planned on those days | todo |
+| T6.4 | Fill long gaps with nearby open places, or label them as free time; locate more places | The two-day Vũng Tàu trip has no unexplained long gap | todo |
+| T6.5 | "My plans" page: list, reopen and delete your own plans and see their versions | Sign in, open an earlier plan without its link; another account cannot see it | todo |
+| T6.6 | Edit the schedule directly: remove, move, reorder, change length, add a place | Each edit is recalculated and checked by code, and saved as a new version | todo |
+| T6.7 | Redesign the web app to look more professional, on phone and desktop, in both languages | You review screenshots of each screen and approve the look | todo |
 
 ### Later, not in this plan
 
@@ -151,6 +165,10 @@ Claude will ask each one when its task starts.
 | T3.1 | Which embedding model, and which documents may we store? | A model with good Vietnamese support; only content we have the right to use |
 | T4.4 | Langfuse cloud or self-hosted? | Decide based on where trip data may be stored |
 | T5.5 | Where to deploy, and with what budget? | Decided 2026-12-31: own computer with Tailscale Funnel, free (ADR-015) |
+| T6.2 | Own motorbike, rented, or the organizer chooses? Where does the fuel price come from? | Let the organizer choose; fuel price sourced or entered, else missing |
+| T6.3 | Is the return time when you get home, or when you leave the destination? | When you get home |
+| T6.5 | Does "review" mean reopening past plans, or also rating and commenting on them? | Reopening first; rating later |
+| T6.7 | Which visual style or reference? | Use https://www.conga.com as an example of the style, without its logo or name |
 
 ## 6. Main risks
 

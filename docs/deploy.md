@@ -71,8 +71,7 @@ docker compose -f deploy/compose.yaml exec db psql -U travelmind -d travelmind_r
 docker compose -f deploy/compose.yaml exec db psql -U travelmind -d travelmind -c "drop database travelmind_restored"
 ```
 
-To go back to a backup after a loss: stop `api` and `worker`, restore into a new database, rename the
-old one away and the restored one to `travelmind`, and start them again.
+To go back to a backup after a loss, follow [runbooks/restore.md](runbooks/restore.md).
 
 ## 5. Update
 
