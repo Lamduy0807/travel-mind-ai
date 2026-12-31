@@ -160,6 +160,43 @@ def test_a_total_search_outage_finishes_and_says_so(empty_database: URL) -> None
     scenario(empty_database, body)
 
 
+def test_an_over_budget_plan_is_sent_back_and_then_stops(empty_database: URL) -> None:
+    async def body(make: Make) -> None:
+        llm = RoutedLLM()
+        tight = TripRequirements.model_validate(
+            TRIP.model_dump() | {"budget_per_person": {"maximum": 500_000, "currency": "VND"}}
+        )
+
+        outcome = await make(llm).start("r1", today=TODAY, requirements=tight)
+
+        assert outcome.next_step is None
+        assert [r["target"] for r in outcome.state["revisions"]] == ["accommodation", "transport"]
+        assert llm.purposes.count("accommodation_listings") == 2
+        assert llm.purposes.count("transport_options") == 2
+        assert llm.purposes.count("research_facts") == 1  # untouched
+        assert outcome.state["budget"]["verdict"] == "over_budget"
+        assert any("over budget by at least" in w for w in outcome.state["warnings"])
+        ids = [s["id"] for s in outcome.state["accommodation"]["sources"]]
+        assert ids == ["s1", "r1-s1"]
+
+    scenario(empty_database, body)
+
+
+def test_a_disabled_agent_is_not_sent_back(empty_database: URL) -> None:
+    async def body(make: Make) -> None:
+        tight = TripRequirements.model_validate(
+            TRIP.model_dump() | {"budget_per_person": {"maximum": 100_000, "currency": "VND"}}
+        )
+
+        outcome = await make(RoutedLLM(), disabled=["accommodation"]).start(
+            "r1", today=TODAY, requirements=tight
+        )
+
+        assert [r["target"] for r in outcome.state["revisions"]] == ["transport"]
+
+    scenario(empty_database, body)
+
+
 def test_asks_the_user_and_continues_with_the_answer(empty_database: URL) -> None:
     async def body(make: Make) -> None:
         llm = RoutedLLM(draft(guest_count=None).model_dump(), draft(guest_count=6).model_dump())

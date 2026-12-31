@@ -6,7 +6,8 @@ uv run python scripts/plan.py --resume <run id> --answer "5 người"    # answe
 uv run python scripts/plan.py "..." --disable transport              # run without one agent
 
 Add --fake to try stopping and resuming for free, with made-up answers. Without it, a full run
-costs about US$0.12 (four agents with two web searches each, then the itinerary).
+costs about US$0.12 (four agents with two web searches each, then the itinerary), and about
+US$0.03 more for each revision when the plan is over budget.
 """
 
 import argparse
@@ -63,6 +64,26 @@ def show_days(result: dict[str, Any]) -> None:
         print(f"Problem {problem['day']} {problem['item']}: {problem['problem']}")
 
 
+def show_review(state: dict[str, Any]) -> None:
+    for number, revision in enumerate(state.get("revisions", []), start=1):
+        asked = ""
+        if revision["max_price"]:
+            asked = f", asked for at most {revision['max_price']:,} VND"
+        if revision["drop_activity"]:
+            asked = f", without {revision['drop_activity']}"
+        print(f"Revision {number}: {revision['target']} again ({revision['reason']}{asked})")
+    budget = state["budget"]
+    print(f"\nBudget: {budget['verdict']}")
+    for line in budget["lines"]:
+        total = line["group_total"]
+        shown = f"{int(total):,}" if total is not None else "not verified"
+        print(f"  {line['item']['category']:13} {shown:>12}  {line['item']['label']}")
+    print(
+        f"  known total at least {int(budget['known_total']):,} {budget['currency']}, "
+        f"{int(budget['known_per_person']):,} per person"
+    )
+
+
 def show(run_id: str, outcome: WorkflowOutcome) -> None:
     state: Any = outcome.state
     print(f"run id: {run_id}")
@@ -79,6 +100,7 @@ def show(run_id: str, outcome: WorkflowOutcome) -> None:
             result = state[name]
             print(f"  {name:13} {result['status']:8} {len(result['facts'])} fact(s)")
         show_days(state["itinerary"])
+        show_review(state)
         for warning in state["warnings"]:
             print(f"Warning: {warning}")
         if len(state["failed_agents"]) == len(AGENTS):

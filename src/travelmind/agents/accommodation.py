@@ -273,6 +273,7 @@ class AccommodationAgent:
         *,
         user_stays: Sequence[UserStay] = (),
         language: str = "vi",
+        max_price_per_night: int | None = None,
     ) -> AgentResult[AccommodationData]:
         if len(user_stays) > MAX_USER_STAYS:
             raise ValueError(f"at most {MAX_USER_STAYS} listings can be entered")
@@ -310,7 +311,9 @@ class AccommodationAgent:
                         source_ids=(source.id,),
                     )
                 )
-            found, found_sources, rejected = await self._find(requirements, language, warnings)
+            found, found_sources, rejected = await self._find(
+                requirements, language, warnings, max_price_per_night
+            )
             stays += found
             sources |= found_sources
 
@@ -351,7 +354,7 @@ class AccommodationAgent:
         )
 
     async def _find(
-        self, trip: TripRequirements, language: str, warnings: list[str]
+        self, trip: TripRequirements, language: str, warnings: list[str], max_price: int | None
     ) -> tuple[list[Stay], dict[str, Source], int]:
         language = "en" if language == "en" else "vi"
         wanted = trip.accommodation
@@ -370,6 +373,9 @@ class AccommodationAgent:
             )
             for query in QUERIES[language]
         )
+        if max_price is not None:
+            limit = "dưới {} đồng" if language == "vi" else "under {} VND"
+            queries = tuple(f"{q} {limit.format(max_price)}" for q in queries)
         try:
             async with asyncio.timeout(TIMEOUT_SECONDS):
                 evidence = await gather_evidence(

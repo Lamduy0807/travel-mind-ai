@@ -90,7 +90,7 @@ Goal: the complete Da Lat scenario (§6), from request to approved plan.
 | T2.6 | Activity Agent | Activities have a location and source; unknown opening hours are flagged | done |
 | T2.7 | Run the research agents in parallel; keep partial results if one fails | Disable one agent; the plan still completes with a warning | done |
 | T2.8 | Itinerary Agent and code-based schedule checks | Overlaps and impossible travel times are detected | done |
-| T2.9 | Reviewer with targeted revision and a maximum number of rounds | An over-budget plan is sent back to the right agent and then stops | todo |
+| T2.9 | Reviewer with targeted revision and a maximum number of rounds | An over-budget plan is sent back to the right agent and then stops | done |
 | T2.10 | Approval step, versioned itineraries, and re-planning | Approve, reject or change a plan; older versions remain | todo |
 | T2.11 | Background execution and live progress (SSE) | Start a plan and watch each step without a blocked request | todo |
 | T2.12 | Web app: trip form, progress, itinerary, budget, approval, both languages | You plan the Da Lat trip fully in the browser | todo |

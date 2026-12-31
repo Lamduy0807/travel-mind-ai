@@ -79,6 +79,10 @@ class _DemoLLM(FakeLLMClient):
                 "start_month": 1,
                 "duration_days": 3,
                 "guest_count": 2,
+                # Deliberately too low for the made-up prices, to show a revision.
+                "budget_max": 500_000,
+                "budget_basis": "per_person",
+                "currency": "VND",
             }
         else:
             answer = ANSWERS[purpose]

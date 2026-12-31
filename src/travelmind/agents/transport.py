@@ -207,6 +207,7 @@ class TransportAgent:
         *,
         user_fares: Sequence[UserFare] = (),
         language: str = "vi",
+        max_fare: int | None = None,
     ) -> AgentResult[TransportData]:
         if len(user_fares) > MAX_USER_FARES:
             raise ValueError(f"at most {MAX_USER_FARES} fares can be entered")
@@ -235,7 +236,7 @@ class TransportAgent:
             )
 
         (found, found_sources, rejected), road = await asyncio.gather(
-            self._search_fares(requirements, language, warnings),
+            self._search_fares(requirements, language, warnings, max_fare),
             self._road(requirements, warnings),
         )
         options += found
@@ -278,13 +279,16 @@ class TransportAgent:
         )
 
     async def _search_fares(
-        self, trip: TripRequirements, language: str, warnings: list[str]
+        self, trip: TripRequirements, language: str, warnings: list[str], max_fare: int | None
     ) -> tuple[list[TransportOption], dict[str, Source], int]:
         # Only the two place names leave the app.
         queries = tuple(
             query.format(origin=trip.origin, destination=trip.destination)
             for query in QUERIES["en" if language == "en" else "vi"]
         )
+        if max_fare is not None:
+            limit = "giá rẻ dưới {} đồng" if language != "en" else "cheap, under {} VND"
+            queries = tuple(f"{q} {limit.format(max_fare)}" for q in queries)
         try:
             async with asyncio.timeout(TIMEOUT_SECONDS):
                 evidence = await gather_evidence(

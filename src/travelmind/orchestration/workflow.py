@@ -20,7 +20,7 @@ from travelmind.orchestration.state import TravelState
 from travelmind.tools import SearchProvider
 from travelmind.tools.maps import MapProvider
 
-TIMEOUT_SECONDS = 420  # above the slowest single agent's own limits
+TIMEOUT_SECONDS = 600  # the agents, the itinerary and up to two revisions
 
 
 class WorkflowError(Exception):

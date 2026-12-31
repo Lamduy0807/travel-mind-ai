@@ -22,5 +22,9 @@ class TravelState(TypedDict, total=False):
     activities: dict[str, Any]
     itinerary: dict[str, Any]
 
+    budget: dict[str, Any]  # the last BudgetReport
+    next_revision: dict[str, Any] | None
+    revisions: list[dict[str, Any]]  # the ones carried out, in order
+
     warnings: list[str]
     failed_agents: list[str]
