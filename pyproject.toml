@@ -50,7 +50,7 @@ files = ["src", "tests", "scripts", "migrations"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = ["--strict-markers", "--strict-config", "-m", "not live"]
-markers = ["live: calls a real external service; run only on request with -m live"]
+markers = ["failure: demonstrates recovery from a failure in §11.3", "live: calls a real external service; run only on request with -m live"]
 
 [dependency-groups]
 dev = [

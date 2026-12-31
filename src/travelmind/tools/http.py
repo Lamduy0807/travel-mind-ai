@@ -27,6 +27,9 @@ ALLOWED_HOSTS = frozenset(
     }
 )
 MAX_REPLY_BYTES = 5 * 1024 * 1024
+# After this many failed requests in a row a service is not asked for a while (a circuit breaker).
+FAILURES_TO_OPEN = 3
+OPEN_FOR = timedelta(seconds=60)
 
 
 class ProviderError(Exception):
@@ -48,6 +51,8 @@ class JsonClient:
         self._sleep = sleep
         self._last_request: dict[str, float] = {}
         self._locks: dict[str, asyncio.Lock] = {}
+        self._failures: dict[str, int] = {}  # failed requests in a row, per host
+        self._left_alone_until: dict[str, datetime] = {}
 
     async def get(
         self, url: str, params: Mapping[str, str], *, max_age: timedelta
@@ -82,6 +87,9 @@ class JsonClient:
         host = address.host
         if address.scheme != "https" or host not in ALLOWED_HOSTS:
             raise ProviderError(f"{host} is not a service this app may connect to")
+        until = self._left_alone_until.get(host)
+        if until is not None and self.clock() < until:
+            raise ProviderError(f"{host} keeps failing and is not being asked for now")
         problem = ""
         async with httpx2.AsyncClient(
             transport=self._transport,
@@ -103,15 +111,26 @@ class JsonClient:
                     problem = f"returned HTTP {response.status_code}"
                     continue
                 # A 4xx will not improve by asking again. OSRM uses 400 for "no route".
+                if response.status_code == 429:  # asking again at once would be rude
+                    self._failed(host)
                 if response.status_code not in (200, 400):
                     raise ProviderError(f"{host} returned HTTP {response.status_code}")
                 if len(response.content) > MAX_REPLY_BYTES:
                     raise ProviderError(f"{host} returned too much")
+                self._failures.pop(host, None)  # it is answering
+                self._left_alone_until.pop(host, None)
                 try:
                     return response.json()
                 except ValueError:
                     raise ProviderError(f"{host} returned something that is not JSON") from None
+        self._failed(host)
         raise ProviderError(f"{host} {problem}")
+
+    def _failed(self, host: str) -> None:
+        self._failures[host] = self._failures.get(host, 0) + 1
+        # The count is kept, so after the pause a single further failure starts the next one.
+        if self._failures[host] >= FAILURES_TO_OPEN:
+            self._left_alone_until[host] = self.clock() + OPEN_FOR
 
     async def _wait_for_turn(self, host: str) -> None:
         async with self._locks.setdefault(host, asyncio.Lock()):

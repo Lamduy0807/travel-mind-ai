@@ -94,6 +94,7 @@ def test_model_without_fallback_sends_none() -> None:
     assert "fallbacks" not in server.bodies[0]
 
 
+@pytest.mark.failure
 def test_repairs_invalid_output_once() -> None:
     server = Server(message('{"city": "Da Lat"}'), message())
     llm = client(server)
@@ -105,6 +106,7 @@ def test_repairs_invalid_output_once() -> None:
     assert llm.usage.total_cost_usd == Decimal("0.012")
 
 
+@pytest.mark.failure
 def test_gives_up_after_one_repair() -> None:
     llm = client(Server(message("not json"), message("not json")))
 
@@ -133,6 +135,7 @@ def test_retries_a_server_error() -> None:
     assert len(server.bodies) == 2
 
 
+@pytest.mark.failure
 @pytest.mark.parametrize(
     ("response", "expected"),
     [
@@ -193,3 +196,11 @@ def test_fake_client_needs_no_key() -> None:
     with pytest.raises(LLMError, match="down"):
         asyncio.run(fake.generate(purpose="t", system="s", prompt="p", output_type=Answer))
     assert [request.purpose for request in fake.requests] == ["test", "t"]
+
+
+@pytest.mark.failure
+def test_retries_after_a_timeout() -> None:
+    server = Server(httpx2.ReadTimeout("slow"), message())
+
+    assert ask(client(server, retries=1)).output.guests == 5
+    assert len(server.bodies) == 2

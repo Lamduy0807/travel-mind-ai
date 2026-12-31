@@ -202,6 +202,7 @@ def test_a_second_delivery_does_nothing(plans: Harness) -> None:
     assert model.requests == []
 
 
+@pytest.mark.failure
 def test_a_failed_plan_can_be_retried(plans: Harness) -> None:
     run_id = plans.start({"text": "Đi Example Town"})
     plans.work(run_id, RoutedLLM(LLMError("the model is unavailable")))
@@ -225,6 +226,7 @@ def test_a_failed_plan_can_be_retried(plans: Harness) -> None:
     assert asyncio.run(execute(plans.url, stored)) is True  # the request text is gone
 
 
+@pytest.mark.failure
 def test_a_job_whose_worker_died_is_picked_up_again(plans: Harness) -> None:
     run_id = plans.start()
 

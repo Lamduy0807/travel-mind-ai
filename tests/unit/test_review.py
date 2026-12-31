@@ -3,6 +3,8 @@
 from datetime import date, time
 from decimal import Decimal
 
+import pytest
+
 from travelmind.agents.accommodation import Fit, Stay
 from travelmind.agents.activities import Activity
 from travelmind.agents.transport import Mode, TransportOption
@@ -155,6 +157,7 @@ def test_each_agent_is_redone_once_then_the_review_stops() -> None:
     assert used == set(Target)
 
 
+@pytest.mark.failure
 def test_nothing_is_redone_unless_over_budget_or_broken() -> None:
     plan = trip(10_000_000)
 
@@ -194,6 +197,7 @@ def test_merging_keeps_both_runs_and_their_sources_apart() -> None:
     assert merged["warnings"] == ["w"]
 
 
+@pytest.mark.failure
 def test_a_failed_second_run_keeps_the_first() -> None:
     failed = _result("x", status="failed", data=None, warnings=["search failed"])
 

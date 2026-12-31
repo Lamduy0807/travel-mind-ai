@@ -1,4 +1,7 @@
 [
+  {"en": "^prices were last checked over 7 days ago; check them again before you go$", "vi": "giá được kiểm tra lần cuối hơn 7 ngày trước; hãy kiểm tra lại trước khi đi"},
+  {"en": "^opening hours were last checked over 30 days ago; check them again before you go$", "vi": "giờ mở cửa được kiểm tra lần cuối hơn 30 ngày trước; hãy kiểm tra lại trước khi đi"},
+  {"en": "^(.*) keeps failing and is not being asked for now$", "vi": "$1 liên tục lỗi nên tạm thời không được gọi"},
   {"en": "^the daily spending limit is reached; try again later$", "vi": "bạn đã chạm giới hạn chi phí trong ngày; hãy thử lại sau"},
   {"en": "^too many requests; slow down$", "vi": "quá nhiều yêu cầu; hãy chậm lại"},
   {"en": "^wait until the plan stops before deleting it$", "vi": "hãy đợi kế hoạch dừng rồi mới xoá"},

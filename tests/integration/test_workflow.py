@@ -111,6 +111,7 @@ def scenario(url: URL, body: Callable[[Make], Awaitable[Any]]) -> Any:
     return run(main())
 
 
+@pytest.mark.failure
 def test_a_stopped_run_resumes_without_repeating_finished_steps(empty_database: URL) -> None:
     async def first(make: Make) -> None:
         llm = RoutedLLM(draft(origin="Example City", destination="Example Town").model_dump())
@@ -130,6 +131,7 @@ def test_a_stopped_run_resumes_without_repeating_finished_steps(empty_database: 
     scenario(empty_database, second)  # a new connection, as after a restart
 
 
+@pytest.mark.failure
 def test_agents_that_finished_are_not_run_again_after_a_timeout(empty_database: URL) -> None:
     async def body(make: Make) -> None:
         slow = make(RoutedLLM(stuck="transport_options"), timeout_seconds=3)
@@ -163,6 +165,7 @@ def test_all_four_agents_report(empty_database: URL) -> None:
     scenario(empty_database, body)
 
 
+@pytest.mark.failure
 @pytest.mark.parametrize("how", ["turned off", "broken"])
 def test_one_missing_agent_leaves_a_warning_and_the_rest(empty_database: URL, how: str) -> None:
     async def body(make: Make) -> None:
@@ -182,6 +185,7 @@ def test_one_missing_agent_leaves_a_warning_and_the_rest(empty_database: URL, ho
     scenario(empty_database, body)
 
 
+@pytest.mark.failure
 def test_a_total_search_outage_finishes_and_says_so(empty_database: URL) -> None:
     async def body(make: Make) -> None:
         workflow = make(RoutedLLM(), DownSearch())
@@ -196,6 +200,7 @@ def test_a_total_search_outage_finishes_and_says_so(empty_database: URL) -> None
     scenario(empty_database, body)
 
 
+@pytest.mark.failure
 def test_an_over_budget_plan_is_sent_back_and_then_stops(empty_database: URL) -> None:
     async def body(make: Make) -> None:
         llm = RoutedLLM()

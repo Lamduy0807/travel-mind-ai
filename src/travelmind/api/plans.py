@@ -6,7 +6,7 @@ import logging
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import nullcontext
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Annotated, Any, Self
 
@@ -14,7 +14,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
-from travelmind.api.dependencies import get_today, get_user_id
+from travelmind.api.dependencies import get_now, get_today, get_user_id
 from travelmind.api.guard import SpendGuard, get_guard, get_records
 from travelmind.contracts import TripRequirements
 from travelmind.db.itineraries import ItineraryStore
@@ -22,6 +22,7 @@ from travelmind.db.jobs import ACTIVE, Job, JobStatus, JobStore
 from travelmind.db.records import Records
 from travelmind.db.retention import delete_plan
 from travelmind.extraction import Language
+from travelmind.freshness import mark_stale
 from travelmind.jobs.queue import JobQueue
 from travelmind.limits import PLAN_ESTIMATE
 from travelmind.orchestration import Action, Decision
@@ -93,6 +94,7 @@ Queue = Annotated[JobQueue, Depends(get_queue)]
 Itineraries = Annotated[ItineraryStore, Depends(get_itineraries)]
 UserId = Annotated[uuid.UUID, Depends(get_user_id)]
 Today = Annotated[date, Depends(get_today)]
+Now = Annotated[datetime, Depends(get_now)]
 Guard = Annotated[SpendGuard, Depends(get_guard)]
 Log = Annotated[Records, Depends(get_records)]
 
@@ -112,13 +114,13 @@ async def _own_job(jobs: JobStore, user_id: uuid.UUID, run_id: str) -> Job:
     return job
 
 
-def _out(job: Job) -> PlanOut:
+def _out(job: Job, now: datetime | None = None) -> PlanOut:
     return PlanOut(
         run_id=job.run_id,
         status=job.status,
         error=job.error,
         cost_usd=job.cost_usd,
-        plan=job.snapshot,
+        plan=mark_stale(job.snapshot, now=now or datetime.now(UTC)) if job.snapshot else None,
     )
 
 
@@ -174,8 +176,8 @@ async def start_plan(
 
 
 @router.get("/{run_id}", response_model=PlanOut)
-async def get_plan(run_id: str, jobs: Jobs, user_id: UserId) -> PlanOut:
-    return _out(await _own_job(jobs, user_id, run_id))
+async def get_plan(run_id: str, jobs: Jobs, user_id: UserId, now: Now) -> PlanOut:
+    return _out(await _own_job(jobs, user_id, run_id), now)
 
 
 @router.post("/{run_id}/answer", status_code=202, response_model=PlanOut)
@@ -247,10 +249,13 @@ async def delete(run_id: str, request: Request, jobs: Jobs, user_id: UserId, log
 
 @router.get("/{run_id}/versions", response_model=list[VersionOut])
 async def versions(
-    run_id: str, jobs: Jobs, store: Itineraries, user_id: UserId
+    run_id: str, jobs: Jobs, store: Itineraries, user_id: UserId, now: Now
 ) -> list[VersionOut]:
     await _own_job(jobs, user_id, run_id)
-    return [VersionOut(**vars(v)) for v in await store.versions(user_id, run_id)]
+    return [
+        VersionOut(**vars(v) | {"content": mark_stale(v.content, now=now)})
+        for v in await store.versions(user_id, run_id)
+    ]
 
 
 def _sse(event: str, data: dict[str, Any], event_id: int | None = None) -> str:

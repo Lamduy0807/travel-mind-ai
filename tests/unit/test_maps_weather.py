@@ -85,6 +85,7 @@ def test_results_are_cached_with_their_real_retrieval_time(tmp_path: Path) -> No
     assert len(server.requests) == 2
 
 
+@pytest.mark.failure
 def test_retries_once_after_a_timeout_or_server_error() -> None:
     assert find(Server(httpx2.ReadTimeout("slow"), ok(PLACE))) is not None
     assert find(Server(ok({}, 503), ok(PLACE))) is not None
@@ -241,3 +242,48 @@ def test_a_redirect_is_not_followed() -> None:
     with pytest.raises(ProviderError, match="HTTP 302"):
         asyncio.run(client.get("https://api.open-meteo.com/v1/forecast", {}, max_age=timedelta()))
     assert seen == ["api.open-meteo.com"]
+
+
+@pytest.mark.failure
+def test_a_service_that_keeps_failing_is_left_alone_for_a_while() -> None:
+    now = NOW
+    healthy = False
+    asked = 0
+
+    def service(request: httpx2.Request) -> httpx2.Response:
+        nonlocal asked
+        asked += 1
+        return httpx2.Response(200, json=[]) if healthy else httpx2.Response(503)
+
+    client = JsonClient(
+        cache_dir=None,
+        transport=httpx2.MockTransport(service),
+        clock=lambda: now,
+        sleep=no_sleep,
+    )
+
+    def get() -> Any:
+        url = "https://api.open-meteo.com/v1/forecast"
+        return asyncio.run(client.get(url, {}, max_age=timedelta()))
+
+    for _ in range(3):
+        with pytest.raises(ProviderError, match="HTTP 503"):
+            get()
+    assert asked == 6  # each get tries twice
+
+    with pytest.raises(ProviderError, match="not being asked"):
+        get()
+    assert asked == 6  # the service was not contacted
+
+    now += timedelta(seconds=61)
+    with pytest.raises(ProviderError, match="HTTP 503"):
+        get()  # one look to see whether it is back
+    with pytest.raises(ProviderError, match="not being asked"):
+        get()
+
+    now += timedelta(seconds=61)
+    healthy = True
+    assert get()[0] == []
+    healthy = False
+    with pytest.raises(ProviderError, match="HTTP 503"):
+        get()  # the count starts again after a success
