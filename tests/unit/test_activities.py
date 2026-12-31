@@ -120,6 +120,11 @@ def run(
         ("từ 07:00 đến 17:00", (time(7), time(17))),
         ("8 giờ sáng - 5 giờ chiều", (time(8), time(17))),
         ("9am to 9pm", (time(9), time(21))),
+        ("mở cửa đón khách từ 6h sáng đến 10h đêm", (time(6), time(22))),
+        ("8 giờ sáng đến 11h khuya", (time(8), time(23))),
+        # Midnight and the small hours are on the next day, so there is no daily range.
+        ("6h sáng đến 12h đêm", None),
+        ("18h đến 2h đêm", None),
         ("sáng 7h - 11h, chiều 13h - 17h", None),
         ("nhóm 3 - 5 người", None),
         ("17:00 - 02:00", None),

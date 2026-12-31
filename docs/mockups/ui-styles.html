@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TravelMind AI: so sánh phong cách giao diện (dữ liệu giả)</title>
+<style>
+* { box-sizing: border-box; }
+body { margin: 0; font-family: "Segoe UI", system-ui, sans-serif; background: #d9dadd; color: #1d1d22; }
+button { font: inherit; cursor: pointer; }
+.bar { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 16px; background: #111; color: #fff; }
+.bar button { border: 1px solid #555; background: transparent; color: #fff; border-radius: 6px; padding: 6px 12px; }
+.bar button[aria-pressed="true"] { background: #fff; color: #111; }
+.bar .sep { flex: 1; }
+.fake { background: #ffe08a; color: #4a3500; padding: 6px 16px; font-size: 14px; text-align: center; }
+#note { padding: 8px 16px; font-size: 14px; text-align: center; }
+
+/* shared structure; each style below only changes its look */
+#app { container-type: inline-size; max-width: 1200px; margin: 0 auto 32px; background: var(--bg); color: var(--ink); font-family: var(--body); }
+#app.phone { max-width: 390px; }
+h1, h2, h3 { font-family: var(--head); margin: 0; }
+h1 { font-size: 32px; line-height: 1.15; }
+h2 { font-size: 21px; margin-bottom: 12px; }
+h3 { font-size: 16px; margin: 16px 0 8px; }
+nav { display: flex; flex-wrap: wrap; gap: 18px; align-items: center; padding: 14px 24px; background: var(--nav); color: var(--navink); }
+nav b { font-family: var(--head); font-size: 19px; margin-right: auto; }
+header { padding: 28px 24px; background: var(--hero); color: var(--heroink); }
+header p { margin: 6px 0 0; opacity: .85; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.chips span { border: 1px solid currentColor; border-radius: 99px; padding: 3px 12px; font-size: 13px; }
+main { display: grid; gap: var(--gap); padding: var(--gap); }
+.card { background: var(--card); border: var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 20px; }
+.item { display: grid; grid-template-columns: 96px 1fr auto; gap: 12px; padding: 12px; margin-bottom: 8px; border: var(--itemline); border-radius: var(--radius); background: var(--item); align-items: start; }
+.time { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 14px; }
+.meta { color: var(--muted); font-size: 13px; margin-top: 3px; }
+.meta a { color: var(--accent); }
+.tools button { border: 0; background: transparent; color: var(--muted); padding: 2px 6px; }
+.thumb { display: none; }
+.badge { display: inline-block; font-size: 12px; border-radius: 99px; padding: 1px 9px; background: #fdf0d0; color: #6b4a00; }
+.badge.miss { background: #fde4e4; color: #8d1f1f; }
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+td, th { padding: 9px 4px; border-bottom: 1px solid #8883; text-align: left; vertical-align: top; }
+td.n, th.n { text-align: right; white-space: nowrap; }
+.btn { border: 1px solid var(--accent); border-radius: var(--btnradius); padding: 9px 18px; background: transparent; color: var(--accent); margin: 4px 4px 0 0; }
+.btn.main { background: var(--accent); color: var(--onaccent); }
+.plans div { display: flex; justify-content: space-between; gap: 8px; padding: 9px 0; border-bottom: 1px solid #8883; font-size: 14px; }
+
+/* A: corporate, after conga.com's colours and fonts */
+.a { --bg: #f5f4fb; --ink: #0b004a; --muted: #56527a; --card: #fff; --line: 1px solid #e3e0f7; --shadow: 0 8px 24px #0b004a14; --radius: 14px; --gap: 20px;
+  --nav: #01242a; --navink: #fff; --hero: linear-gradient(120deg, #0b004a, #01242a); --heroink: #fff; --accent: #5a45d6; --onaccent: #fff; --btnradius: 99px;
+  --item: #f7f6fe; --itemline: 1px solid #aca2ef66; --head: Newsreader, Georgia, serif; --body: Archivo, "Segoe UI", sans-serif; }
+.a h1 { font-size: 40px; }
+
+/* B: travel, imagery and warm colours */
+.b { --bg: #fff8ef; --ink: #3b2417; --muted: #82695a; --card: #fff; --line: 0; --shadow: 0 6px 20px #7a3b1a1f; --radius: 20px; --gap: 20px;
+  --nav: #fff; --navink: #3b2417; --hero: radial-gradient(circle at 82% 30%, #ffe9a8 0 46px, transparent 47px), linear-gradient(180deg, #ff9e6d, #ffc978 62%, #2a93a8 63%, #17708a); --heroink: #2d1608; --accent: #c2451e; --onaccent: #fff; --btnradius: 12px;
+  --item: #fff6ec; --itemline: 0; --head: "Segoe UI", sans-serif; --body: "Segoe UI", sans-serif; }
+.b header { min-height: 230px; }
+.b header p, .b header .chips span { background: #ffffffd9; border: 0; border-radius: 99px; display: inline-block; padding: 3px 12px; opacity: 1; }
+.b .item { grid-template-columns: 72px 96px 1fr auto; }
+.b .thumb { display: block; height: 72px; border-radius: 14px; background: linear-gradient(160deg, #7fc8d6 50%, #e8b56a 51%); }
+
+/* C: minimal */
+.c { --bg: #fff; --ink: #17181b; --muted: #6b6e76; --card: #fff; --line: 0; --shadow: none; --radius: 6px; --gap: 12px;
+  --nav: #fff; --navink: #17181b; --hero: #fff; --heroink: #17181b; --accent: #1f5eff; --onaccent: #fff; --btnradius: 6px;
+  --item: #fff; --itemline: 0; --head: "Segoe UI", sans-serif; --body: "Segoe UI", sans-serif; }
+.c nav { border-bottom: 1px solid #eee; }
+.c .item { border-bottom: 1px solid #ececef; border-radius: 0; padding: 14px 0; margin: 0; }
+.c .card { border-top: 1px solid #e4e4e8; border-radius: 0; }
+.c .chips span { border-color: #ddd; }
+
+/* D: dashboard with minimal look and conga colours (recommended) */
+.d { --bg: #f4f5f7; --ink: #14112e; --muted: #626578; --card: #fff; --line: 1px solid #e2e4ea; --shadow: none; --radius: 8px; --gap: 14px;
+  --nav: #01242a; --navink: #fff; --hero: #fff; --heroink: #14112e; --accent: #4a35c4; --onaccent: #fff; --btnradius: 8px;
+  --item: #fff; --itemline: 1px solid #e2e4ea; --head: "Segoe UI", sans-serif; --body: "Segoe UI", sans-serif; }
+.d header { padding: 16px 24px; border-bottom: 1px solid #e2e4ea; }
+.d h1 { font-size: 22px; }
+.d .card { padding: 16px; }
+.d .item { padding: 8px 10px; margin-bottom: 6px; border-left: 3px solid var(--accent); }
+@container (min-width: 800px) {
+  .d main { grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); align-items: start; }
+  .d .side { position: sticky; top: 60px; }
+}
+.side { display: grid; gap: var(--gap); }
+@container (max-width: 520px) {
+  .item, .b .item { grid-template-columns: 1fr; gap: 4px; }
+  .b .thumb { height: 90px; }
+  header h1, .a h1 { font-size: 26px; }
+  .card { padding: 14px; }
+  nav { gap: 10px; font-size: 13px; }
+}
+</style>
+</head>
+<body>
+<div class="bar">
+  <button data-s="a">A · Doanh nghiệp</button>
+  <button data-s="b">B · Du lịch</button>
+  <button data-s="c">C · Tối giản</button>
+  <button data-s="d">D+C · Bảng điều khiển (đề xuất)</button>
+  <span class="sep"></span>
+  <button id="phone" aria-pressed="false">Xem kiểu điện thoại</button>
+</div>
+<div class="fake">DỮ LIỆU GIẢ để so sánh giao diện. Địa điểm, giá và giờ mở cửa đều không có thật.</div>
+<p id="note"></p>
+
+<div id="app">
+  <nav><b>TravelMind AI</b><span>Tạo plan</span><span>Plan của tôi</span><span>VI / EN</span></nav>
+  <header>
+    <h1>Biển Mẫu · 2 ngày 1 đêm</h1>
+    <p>Từ Thành phố Mẫu · 16–17/1 · 2 người</p>
+    <div class="chips"><span>Xe máy</span><span>Đi 06:00</span><span>Về nhà 19:00</span><span>Bản nháp v2</span></div>
+  </header>
+  <main>
+    <section class="card" id="days"></section>
+    <div class="side">
+      <section class="card">
+        <h2>Ngân sách</h2>
+        <p><span class="badge miss">Chưa xác nhận được: còn thiếu giá</span></p>
+        <table>
+          <tr><th>Khoản</th><th class="n">Cả nhóm</th></tr>
+          <tr><td>Xăng xe máy, đi và về<br><span class="badge">ước tính</span></td><td class="n">200.000 VND</td></tr>
+          <tr><td>Chỗ ở · Nhà nghỉ Mẫu<br><span class="badge">chưa kiểm chứng</span></td><td class="n">500.000 VND</td></tr>
+          <tr><td>Vé vào cổng · Vườn Mẫu<br><span class="badge">chưa kiểm chứng</span></td><td class="n">80.000 VND</td></tr>
+          <tr><td>Ăn uống<br><span class="badge miss">thiếu</span></td><td class="n">—</td></tr>
+          <tr><th>Đã biết</th><th class="n">780.000 VND</th></tr>
+        </table>
+      </section>
+      <section class="card">
+        <h2>Duyệt plan</h2>
+        <button class="btn main">Đồng ý</button><button class="btn">Yêu cầu sửa</button><button class="btn">Từ chối</button>
+      </section>
+      <section class="card plans">
+        <h2>Plan của tôi</h2>
+        <div><span>Biển Mẫu · 16/1</span><span class="badge">nháp</span></div>
+        <div><span>Núi Mẫu · 6/2</span><span>đã duyệt</span></div>
+        <div><span>Đảo Mẫu · 20/3</span><span>đã duyệt</span></div>
+      </section>
+    </div>
+  </main>
+</div>
+
+<script>
+const days = [
+  ["Ngày 1 · T7, 16/1", [
+    ["06:00 – 09:00", "Đi từ Thành phố Mẫu", "Xe máy · thời gian ước tính"],
+    ["09:00 – 10:30", "Bảo tàng Mẫu", "Mở 08:00–17:00 · vé: chưa rõ", 1],
+    ["11:30 – 12:30", "Ăn trưa", "Chưa chọn địa điểm"],
+    ["13:00 – 16:00", "Vườn Mẫu", "Mở 07:00–18:00 · vé 40.000 VND/người", 1],
+    ["17:30 – 18:30", "Ăn tối", "Chưa chọn địa điểm"],
+  ]],
+  ["Ngày 2 · CN, 17/1", [
+    ["08:00 – 09:00", "Ngôi nhà Mẫu", "Mở 06:00–22:00", 1],
+    ["09:20 – 11:00", "Hải đăng Mẫu", "Giờ mở cửa: chưa kiểm chứng", 1],
+    ["11:30 – 12:30", "Ăn trưa", "Chưa chọn địa điểm"],
+    ["12:30 – 16:00", "Thời gian tự do", "Không còn địa điểm phù hợp ở gần"],
+    ["16:00 – 19:00", "Về Thành phố Mẫu", "Xe máy · thời gian ước tính"],
+  ]],
+];
+document.getElementById("days").innerHTML = "<h2>Lịch trình</h2>" + days.map(([title, items]) =>
+  "<h3>" + title + "</h3>" + items.map(([time, name, meta, place]) =>
+    '<div class="item"><div class="thumb"></div><div class="time">' + time + "</div><div><b>" + name + '</b><div class="meta">' + meta +
+    (place ? ' · <a href="#">nguồn mẫu</a> <span class="badge">chưa kiểm chứng</span>' : "") +
+    '</div></div><div class="tools">' +
+    (place ? '<button aria-label="Chuyển lên">↑</button><button aria-label="Chuyển xuống">↓</button><button aria-label="Xoá">✕</button>' : "") +
+    "</div></div>").join("") + '<button class="btn">+ Thêm địa điểm</button>').join("");
+
+const notes = {
+  a: "A: trang trọng, đáng tin; màu và font tham khảo conga.com.",
+  b: "B: nhiều cảm giác du lịch; ô màu đứng thay cho ảnh, bản thật cần ảnh có quyền sử dụng.",
+  c: "C: ít trang trí, đọc nhanh nhất.",
+  d: "D+C: lịch trình bên trái, ngân sách và nút duyệt luôn thấy bên phải (trên máy tính).",
+};
+const app = document.getElementById("app");
+function show(style) {
+  app.classList.remove("a", "b", "c", "d");
+  app.classList.add(style);
+  document.getElementById("note").textContent = notes[style];
+  document.querySelectorAll("[data-s]").forEach(b => b.setAttribute("aria-pressed", b.dataset.s === style));
+}
+document.querySelectorAll("[data-s]").forEach(b => b.onclick = () => show(b.dataset.s));
+document.getElementById("phone").onclick = e =>
+  e.target.setAttribute("aria-pressed", app.classList.toggle("phone"));
+show(/^#[abcd]$/.test(location.hash) ? location.hash.slice(1) : "d");
+</script>
+</body>
+</html>
