@@ -1,6 +1,8 @@
 import { type FormEvent, useRef, useState } from "react";
-import { Art, type Scene } from "./Art";
 import type { Words } from "./i18n";
+import { isMotorbike, motorbikeInput, MotorbikePrices, NO_MOTORBIKE } from "./Motorbike";
+import { PHOTOS, type Scene } from "./photos";
+import { NO_TIMES, Times, timesInput } from "./Times";
 
 export type TripInput = { text: string } | { requirements: unknown };
 
@@ -36,7 +38,7 @@ function problem(name: Name, value: string, t: Words) {
     : t.outOfRange;
 }
 
-function requirements(f: Fields) {
+function requirements(f: Fields, bike: typeof NO_MOTORBIKE, times: typeof NO_TIMES) {
   const stay =
     f.stay_type || f.bedrooms
       ? {
@@ -53,6 +55,11 @@ function requirements(f: Fields) {
     budget_per_person: f.budget ? { maximum: f.budget, currency: "VND" } : null,
     accommodation: stay,
     transport_preference: f.transport.trim() || null,
+    ...timesInput(times),
+    // Left out unless prices were entered.
+    ...(isMotorbike(f.transport) && motorbikeInput(bike)
+      ? { motorbike: motorbikeInput(bike) }
+      : {}),
   };
 }
 
@@ -68,6 +75,8 @@ export function TripForm({
   const [mode, setMode] = useState<"text" | "form">("text");
   const [text, setText] = useState("");
   const [fields, setFields] = useState(EMPTY);
+  const [bike, setBike] = useState(NO_MOTORBIKE);
+  const [times, setTimes] = useState(NO_TIMES);
   const [touched, setTouched] = useState<Partial<Record<Name, boolean>>>({});
   const search = useRef<HTMLInputElement>(null);
 
@@ -97,7 +106,7 @@ export function TripForm({
       (event.currentTarget.elements.namedItem(wrong) as HTMLElement | null)?.focus();
       return;
     }
-    onStart({ requirements: requirements(fields) });
+    onStart({ requirements: requirements(fields, bike, times) });
   }
 
   function input(name: Name, label: string, props: Record<string, unknown> = {}) {
@@ -199,6 +208,10 @@ export function TripForm({
                 </div>
                 {input("bedrooms", t.bedrooms, { ...whole, max: 30 })}
                 {input("transport", t.transportWish, { maxLength: 200 })}
+                <Times t={t} wish={fields.transport} value={times} onChange={setTimes} />
+                {isMotorbike(fields.transport) && (
+                  <MotorbikePrices t={t} value={bike} onChange={setBike} />
+                )}
               </div>
               <div className="actions">
                 <button type="submit" className="go" disabled={busy}>
@@ -217,7 +230,7 @@ export function TripForm({
         <div className="places">
           {t.places.map((place) => (
             <button key={place.scene} type="button" onClick={() => pick(place.name)}>
-              <Art scene={place.scene as Scene} />
+              <img src={PHOTOS[place.scene as Scene].src} alt="" />
               <span>
                 <strong>{place.name}</strong>
                 <small>{place.note}</small>

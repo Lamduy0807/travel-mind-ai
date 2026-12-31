@@ -18,6 +18,7 @@ MAX_ATTEMPTS = 3
 SNAPSHOT_KEYS = (
     "questions_asked",
     "changes",
+    "edits",
     "version",
     "version_status",
     "requirements",

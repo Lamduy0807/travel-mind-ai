@@ -26,11 +26,16 @@ from travelmind.freshness import mark_stale
 from travelmind.jobs.queue import JobQueue
 from travelmind.limits import PLAN_ESTIMATE
 from travelmind.orchestration import Action, Decision
-from travelmind.orchestration.replan import MAX_CHANGES
+from travelmind.orchestration.replan import MAX_CHANGES, MAX_EDITS
+from travelmind.photos import PhotoSource, find_photo
+from travelmind.tools.http import ProviderError
 
 # Each plan costs money, so only this many may be in progress at once.
 MAX_ACTIVE_PLANS = 3
 POLL_SECONDS = 1.0
+MAX_PHOTO_PLACES = 20
+PHOTO_SECONDS = 40  # what was found by then is kept, and the rest is cached next time
+MAX_LISTED = 50  # the newest ones; older plans still open from their address
 MAX_STREAM_SECONDS = 900  # the browser reconnects and continues from the last event
 
 logger = logging.getLogger(__name__)
@@ -67,6 +72,29 @@ class PlanOut(BaseModel):
     plan: dict[str, Any] | None = None  # question, requirements, itinerary, budget, warnings
 
 
+class PlanSummary(BaseModel):
+    run_id: str
+    status: JobStatus
+    created_at: datetime
+    origin: str | None = None  # not known until the request has been read
+    destination: str | None = None
+    start_date: date | None = None
+    duration_days: int | None = None
+    version: int | None = None
+    version_status: str | None = None
+
+
+class PhotoOut(BaseModel):
+    """A picture of one place, with what its licence asks to be shown."""
+
+    name: str
+    url: str
+    page_url: str
+    author: str | None
+    license: str
+    retrieved_at: datetime
+
+
 class VersionOut(BaseModel):
     version: int
     status: str
@@ -89,6 +117,12 @@ def get_itineraries(request: Request) -> ItineraryStore:
     return store
 
 
+def get_photos(request: Request) -> PhotoSource:
+    photos: PhotoSource = request.app.state.photos
+    return photos
+
+
+Photos = Annotated[PhotoSource, Depends(get_photos)]
 Jobs = Annotated[JobStore, Depends(get_jobs)]
 Queue = Annotated[JobQueue, Depends(get_queue)]
 Itineraries = Annotated[ItineraryStore, Depends(get_itineraries)]
@@ -175,6 +209,28 @@ async def start_plan(
     return _out(await _own_job(jobs, user_id, run_id))
 
 
+@router.get("", response_model=list[PlanSummary])
+async def list_plans(jobs: Jobs, user_id: UserId) -> list[PlanSummary]:
+    """Your own plans, newest first."""
+    found = []
+    for plan in await jobs.recent(user_id, limit=MAX_LISTED):
+        trip = plan.requirements or {}
+        found.append(
+            PlanSummary(
+                run_id=plan.run_id,
+                status=plan.status,
+                created_at=plan.created_at,
+                origin=trip.get("origin"),
+                destination=trip.get("destination"),
+                start_date=trip.get("start_date"),
+                duration_days=trip.get("duration_days"),
+                version=plan.version,
+                version_status=plan.version_status,
+            )
+        )
+    return found
+
+
 @router.get("/{run_id}", response_model=PlanOut)
 async def get_plan(run_id: str, jobs: Jobs, user_id: UserId, now: Now) -> PlanOut:
     return _out(await _own_job(jobs, user_id, run_id), now)
@@ -210,18 +266,20 @@ async def decide(
     guard: Guard,
     log: Log,
 ) -> PlanOut:
-    """Approve, reject or change the version on offer."""
+    """Approve, reject, change or edit the version on offer."""
     job = await _own_job(jobs, user_id, run_id)
     if job.status is not JobStatus.WAITING_APPROVAL or job.snapshot is None:
         raise HTTPException(409, "there is no plan waiting for a decision")
     if body.action is Action.CHANGE and job.snapshot.get("changes", 0) >= MAX_CHANGES:
         raise HTTPException(409, f"at most {MAX_CHANGES} changes; approve or reject the plan")
+    if body.action is Action.EDIT and job.snapshot.get("edits", 0) >= MAX_EDITS:
+        raise HTTPException(409, f"at most {MAX_EDITS} edits; approve or reject the plan")
     command = {
         "type": "decision",
         "decision": body.model_dump(mode="json"),
         "expect": job.snapshot["version"],
     }
-    paid = guard if body.action is Action.CHANGE else None  # approving and rejecting are free
+    paid = guard if body.action is Action.CHANGE else None  # nothing else asks a model
     out = await _queue_more(jobs, queue, user_id, run_id, JobStatus.WAITING_APPROVAL, command, paid)
     await log.log(f"plan_{body.action.value}_asked", user_id, run_id)
     return out
@@ -256,6 +314,43 @@ async def versions(
         VersionOut(**vars(v) | {"content": mark_stale(v.content, now=now)})
         for v in await store.versions(user_id, run_id)
     ]
+
+
+def _places(snapshot: dict[str, Any]) -> tuple[list[str], str]:
+    data = (snapshot.get("activities") or {}).get("data") or {}
+    found = [*data.get("activities", []), *data.get("unlocated", [])]
+    destination = (snapshot.get("requirements") or {}).get("destination")
+    names = list(dict.fromkeys(a["name"] for a in found))[:MAX_PHOTO_PLACES]
+    return (names, destination) if destination else ([], "")
+
+
+@router.get("/{run_id}/photos", response_model=list[PhotoOut])
+async def photos(run_id: str, jobs: Jobs, source: Photos, user_id: UserId) -> list[PhotoOut]:
+    """Pictures for the plan's places. Only their names and the destination are sent out.
+
+    A place with no picture that clearly shows it is left out.
+    """
+    job = await _own_job(jobs, user_id, run_id)
+    names, destination = _places(job.snapshot or {})
+    found: list[PhotoOut] = []
+    try:
+        async with asyncio.timeout(PHOTO_SECONDS):
+            for name in names:
+                picture = await find_photo(source, name, destination)
+                if picture:
+                    found.append(
+                        PhotoOut(
+                            name=name,
+                            url=str(picture.url),
+                            page_url=str(picture.page_url),
+                            author=picture.author,
+                            license=picture.license,
+                            retrieved_at=picture.retrieved_at,
+                        )
+                    )
+    except (TimeoutError, ProviderError) as error:  # the plan is fine without pictures
+        logger.warning("pictures: %s", type(error).__name__)
+    return found
 
 
 def _sse(event: str, data: dict[str, Any], event_id: int | None = None) -> str:

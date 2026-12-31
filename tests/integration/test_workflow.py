@@ -4,7 +4,8 @@ import asyncio
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
-from datetime import date
+from datetime import date, time
+from decimal import Decimal
 from typing import Any
 
 import pytest
@@ -15,7 +16,7 @@ from sqlalchemy import URL
 from tests.integration.test_database import alembic_config
 from tests.unit.test_extraction import draft
 from travelmind.config import LOCAL_USER
-from travelmind.contracts import TripRequirements
+from travelmind.contracts import Money, Motorbike, TripRequirements
 from travelmind.db.itineraries import ItineraryStore
 from travelmind.fakes import ANSWERS, demo_maps, demo_search
 from travelmind.llm import FakeLLMClient, LLMError, LLMReply
@@ -23,11 +24,13 @@ from travelmind.orchestration import (
     AGENTS,
     Action,
     Decision,
+    PlannedVisit,
     TripWorkflow,
     WorkflowError,
     open_checkpointer,
 )
 from travelmind.runtime import run
+from travelmind.schedule import minutes
 from travelmind.tools import SearchError, SearchResult
 
 TODAY = date(2026, 12, 1)
@@ -160,7 +163,13 @@ def test_all_four_agents_report(empty_database: URL) -> None:
         assert outcome.state["failed_agents"] == []
         assert outcome.state["itinerary"]["status"] == "success"
         first_day = outcome.state["itinerary"]["data"]["days"][0]["items"]
-        assert [item["name"] for item in first_day] == ["lunch", "Example Lake", "dinner"]
+        assert [item["name"] for item in first_day] == [
+            "lunch",
+            "Example Lake",
+            "free time",
+            "dinner",
+            "free time",
+        ]
 
     scenario(empty_database, body)
 
@@ -343,6 +352,127 @@ def test_a_change_makes_a_new_version_and_keeps_the_old(empty_database: URL) -> 
         await workflow.resume("r1", decision=Decision(action=Action.APPROVE))
         versions = await make.store.versions(LOCAL_USER, "r1")  # type: ignore[attr-defined]
         assert [v.status for v in versions] == ["draft", "approved"]
+
+    scenario(empty_database, body)
+
+
+def test_a_motorbike_trip_takes_a_fuel_price_later_without_any_model(empty_database: URL) -> None:
+    async def body(make: Make) -> None:
+        llm = RoutedLLM()
+        workflow = make(llm)
+        trip = TRIP.model_copy(update={"transport_preference": "xe máy"})
+        offered = await workflow.start("r1", today=TODAY, requirements=trip)
+        assert "transport_options" not in llm.purposes  # no fare is looked for
+        [line] = [
+            item["item"]
+            for item in offered.state["budget"]["lines"]
+            if item["item"]["category"] == "transport"
+        ]
+        assert line["status"] == "missing"
+
+        llm.requests.clear()
+        price = Motorbike(fuel_price_per_litre=Money(amount=Decimal(20_000), currency="VND"))
+        changed = await workflow.resume(
+            "r1", decision=Decision(action=Action.CHANGE, motorbike=price)
+        )
+
+        assert llm.purposes == []
+        assert changed.awaiting_version == 2
+        assert "transport" in changed.state["budget"]["by_category"]
+
+    scenario(empty_database, body)
+
+
+def test_new_times_plan_the_days_again_without_new_searches(empty_database: URL) -> None:
+    async def body(make: Make) -> None:
+        llm = RoutedLLM()
+        workflow = make(llm)
+        await workflow.start("r1", today=TODAY, requirements=TRIP)
+        llm.requests.clear()
+
+        changed = await workflow.resume(
+            "r1", decision=Decision(action=Action.CHANGE, departure_time=time(6))
+        )
+
+        assert llm.purposes == ["plan_itinerary"]
+        assert changed.awaiting_version == 2
+        assumed = changed.state["itinerary"]["data"]["assumptions"]
+        assert assumed[0].startswith("you leave at 06:00 and arrive around")
+
+    scenario(empty_database, body)
+
+
+def edit(*days: list[tuple[str, int]]) -> Decision:
+    return Decision(
+        action=Action.EDIT,
+        days=tuple(tuple(PlannedVisit(name=n, minutes=m) for n, m in day) for day in days),
+    )
+
+
+def test_an_edit_by_hand_is_saved_without_asking_any_model(empty_database: URL) -> None:
+    async def body(make: Make) -> None:
+        llm = RoutedLLM()
+        workflow = make(llm)
+        await workflow.start("r1", today=TODAY, requirements=TRIP)
+        llm.requests.clear()
+
+        # Swap the days, change a length and add a place of the organizer's own.
+        changed = await workflow.resume(
+            "r1",
+            decision=edit([("Example Park", 45)], [("Example Lake", 60), ("My own place", 30)], []),
+        )
+
+        assert llm.purposes == []
+        assert changed.awaiting_version == 2
+        first, second = await make.store.versions(LOCAL_USER, "r1")  # type: ignore[attr-defined]
+        assert visits(first) == ["Example Lake", "Example Park"]
+        assert visits(second) == ["Example Park", "Example Lake", "My own place"]
+        assert second.change == "edited the schedule"
+        [park] = [
+            i for i in second.content["itinerary"]["data"]["days"][0]["items"]
+            if i["name"] == "Example Park"
+        ]  # fmt: skip
+        assert minutes(time.fromisoformat(park["end"])) - minutes(
+            time.fromisoformat(park["start"])
+        ) == 45  # fmt: skip
+        [own] = [
+            a
+            for a in second.content["activities"]["data"]["activities"]
+            if a["name"] == "My own place"
+        ]
+        assert (own["opening_hours"], own["fee_low"]) == (None, None)  # nothing is guessed
+        assert "My own place" in second.content["budget"]["missing"]
+        assert changed.state.get("changes", 0) == 0  # not one of the five paid changes
+        assert changed.state["edits"] == 1
+
+    scenario(empty_database, body)
+
+
+def test_what_is_taken_out_by_hand_is_not_added_back(empty_database: URL) -> None:
+    async def body(make: Make) -> None:
+        workflow = make(RoutedLLM())
+        await workflow.start("r1", today=TODAY, requirements=TRIP)
+
+        changed = await workflow.resume("r1", decision=edit([("Example Park", 60)], [], []))
+
+        assert changed.state["removed"] == ["Example Lake"]
+        version = (await make.store.versions(LOCAL_USER, "r1"))[-1]  # type: ignore[attr-defined]
+        assert visits(version) == ["Example Park"]
+
+    scenario(empty_database, body)
+
+
+def test_an_edit_that_changes_nothing_or_the_wrong_days_keeps_the_version(
+    empty_database: URL,
+) -> None:
+    async def body(make: Make) -> None:
+        workflow = make(RoutedLLM())
+        offered = await workflow.start("r1", today=TODAY, requirements=TRIP)
+
+        wrong = await workflow.resume("r1", decision=edit([("Example Park", 60)]))
+
+        assert wrong.awaiting_version == offered.awaiting_version
+        assert any("number of days" in w for w in wrong.state["warnings"])
 
     scenario(empty_database, body)
 

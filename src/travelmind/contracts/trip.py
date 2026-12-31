@@ -1,13 +1,13 @@
 """What the organizer wants from a trip."""
 
-from datetime import date, timedelta
+from datetime import date, time, timedelta
 from enum import StrEnum
 from typing import Any, Self
 
 from pydantic import Field, ValidationInfo, field_validator, model_validator
 
 from travelmind.contracts.base import Contract, ShortText
-from travelmind.contracts.money import Amount, CurrencyCode, check_minor_units
+from travelmind.contracts.money import Amount, CurrencyCode, Money, check_minor_units
 
 MAX_DURATION_DAYS = 30
 MAX_GUESTS = 30
@@ -42,6 +42,21 @@ class BudgetPerPerson(Contract):
         return self
 
 
+class Motorbike(Contract):
+    """What the organizer knows about riding there. Prices are theirs; none is looked up."""
+
+    rented: bool | None = None  # None: as the transport preference says, else their own
+    fuel_price_per_litre: Money | None = None
+    rental_price_per_day: Money | None = None  # for one motorbike
+
+    @model_validator(mode="after")
+    def _prices_are_not_zero(self) -> Self:
+        for price in (self.fuel_price_per_litre, self.rental_price_per_day):
+            if price is not None and price.amount <= 0:
+                raise ValueError("a price must be above zero")
+        return self
+
+
 class TripRequirements(Contract):
     origin: ShortText
     destination: ShortText
@@ -51,6 +66,18 @@ class TripRequirements(Contract):
     budget_per_person: BudgetPerPerson | None = None
     transport_preference: ShortText | None = None
     accommodation: AccommodationPreference | None = None
+    motorbike: Motorbike | None = None
+    # Local clock times. departure_time is when the group leaves the origin, or, for a flight or a
+    # train, when it arrives. return_time is when it leaves the destination.
+    departure_time: time | None = None
+    return_time: time | None = None
+
+    @field_validator("departure_time", "return_time")
+    @classmethod
+    def _local_time(cls, value: time | None) -> time | None:
+        if value is not None and value.tzinfo is not None:
+            raise ValueError("give a local time without a time zone")
+        return value
 
     @field_validator("start_date")
     @classmethod

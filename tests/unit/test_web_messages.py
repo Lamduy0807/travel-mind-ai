@@ -18,6 +18,7 @@ SOURCES = [
     *(ROOT / "src/travelmind/agents").glob("*.py"),
     *(ROOT / "src/travelmind/orchestration").glob("*.py"),
     ROOT / "src/travelmind/budget.py",
+    ROOT / "src/travelmind/motorbike.py",
     ROOT / "src/travelmind/review.py",
 ]
 LISTS = {"warnings", "_warnings", "notes", "problems"}

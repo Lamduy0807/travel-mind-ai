@@ -1,6 +1,7 @@
 import { type FormEvent, type MouseEvent, useCallback, useEffect, useRef, useState } from "react";
 import {
   ApiError,
+  type Photo,
   type Plan,
   type Step,
   type Version,
@@ -8,6 +9,7 @@ import {
   decidePlan,
   deletePlan,
   getMe,
+  getPhotos,
   getPlan,
   getVersions,
   retryPlan,
@@ -17,9 +19,11 @@ import {
   watchPlan,
 } from "./api";
 import { Decide } from "./Decide";
+import { Editor } from "./Editor";
 import { Footer } from "./Footer";
 import { type Language, TEXT, type Words } from "./i18n";
 import { Logo } from "./Logo";
+import { MyPlans } from "./MyPlans";
 import { PlanView } from "./PlanView";
 import { Progress } from "./Progress";
 import { Remove } from "./Remove";
@@ -30,6 +34,8 @@ import { TripForm } from "./TripForm";
 // The plan's id is kept in the address, so a reload or a bookmark finds it again.
 const fromAddress = () => /^#plan=([\w-]+)$/.exec(window.location.hash)?.[1] ?? null;
 
+const LIST = "#plans";
+
 const message = (problem: unknown) => (problem instanceof Error ? problem.message : String(problem));
 
 export function App() {
@@ -37,9 +43,13 @@ export function App() {
   // The signed-in email: undefined until the server has said, null when nobody is signed in.
   const [me, setMe] = useState<string | null | undefined>(undefined);
   const [runId, setRunId] = useState(fromAddress);
+  const [listing, setListing] = useState(() => window.location.hash === LIST);
+  const [viewing, setViewing] = useState<number | null>(null); // an older version
+  const [editing, setEditing] = useState(false);
   const [plan, setPlan] = useState<Plan | null>(null);
   const [steps, setSteps] = useState<Step[]>([]);
   const [versions, setVersions] = useState<Version[]>([]);
+  const [photos, setPhotos] = useState<Photo[]>([]);
   const [round, setRound] = useState(0); // grows each time the worker is given more to do
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -52,6 +62,8 @@ export function App() {
   useEffect(() => {
     const follow = () => {
       setRunId(fromAddress());
+      setListing(window.location.hash === LIST);
+      setViewing(null);
       setPlan(null);
       setSteps([]);
       setVersions([]);
@@ -104,12 +116,31 @@ export function App() {
     );
   }, [me, runId, round, refresh, report]);
 
+  // Asked for again only when the places change, as after an edit.
+  const places = [
+    ...(plan?.plan?.activities?.data?.activities ?? []),
+    ...(plan?.plan?.activities?.data?.unlocated ?? []),
+  ]
+    .map((one) => one.name)
+    .join("\n");
+  useEffect(() => {
+    setPhotos([]);
+    if (!runId || !places) return;
+    let current = true;
+    void getPhotos(runId).then((found) => current && setPhotos(found));
+    return () => {
+      current = false;
+    };
+  }, [runId, places]);
+
   async function attempt(work: () => Promise<Plan>) {
     setBusy(true);
     setError(null);
     try {
       const next = await work();
       window.history.replaceState(null, "", `#plan=${next.run_id}`);
+      setViewing(null);
+      setEditing(false);
       setPlan(next);
       setRunId(next.run_id);
       setRound((count) => count + 1);
@@ -124,14 +155,20 @@ export function App() {
     }
   }
 
-  function restart() {
-    window.history.pushState(null, "", window.location.pathname);
-    setRunId(null);
+  /** Moves to the new plan form, the list of plans, or one plan. */
+  function go(address: string) {
+    window.history.pushState(null, "", address || window.location.pathname);
+    setRunId(fromAddress());
+    setListing(window.location.hash === LIST);
+    setViewing(null);
+    setEditing(false);
     setPlan(null);
     setSteps([]);
     setVersions([]);
     setError(null);
   }
+
+  const restart = () => go("");
 
   async function remove(id: string) {
     setBusy(true);
@@ -178,6 +215,7 @@ export function App() {
 
   const shown = plan?.plan;
   const working = plan?.status === "queued" || plan?.status === "running";
+  const old = versions.find((one) => one.version === viewing);
 
   return (
     <>
@@ -187,7 +225,7 @@ export function App() {
             <Logo />
           </button>
           <nav>
-            {me && !runId && (
+            {me && !runId && !listing && (
               <>
                 <a href="#explore" onClick={(event) => jump(event, "explore")}>
                   {t.explore}
@@ -197,7 +235,12 @@ export function App() {
                 </a>
               </>
             )}
-            {me && runId && (
+            {me && !listing && (
+              <button type="button" className="quiet" onClick={() => go(LIST)}>
+                {t.myPlans}
+              </button>
+            )}
+            {me && (runId || listing) && (
               <button type="button" className="dark" onClick={restart}>
                 {t.newTrip}
               </button>
@@ -219,7 +262,7 @@ export function App() {
         </div>
       </header>
 
-      <main className={runId ? "plan" : undefined}>
+      <main className={runId || listing ? "plan" : undefined}>
         {error && (
           <p role="alert" className="error">
             {t.failed}: {translate(error, language)}
@@ -230,7 +273,16 @@ export function App() {
 
         {me && (
           <>
-          {!runId && (
+          {listing && (
+            <MyPlans
+              t={t}
+              language={language}
+              onOpen={(id) => go(`#plan=${id}`)}
+              onProblem={report}
+            />
+          )}
+
+          {!runId && !listing && (
             <TripForm
               t={t}
               busy={busy}
@@ -272,13 +324,43 @@ export function App() {
           )}
 
           {/* While a change is being worked on, the version it replaces stays visible but dimmed. */}
-          {plan && shown && (
+          {old && (
+            <p className="card">
+              {t.viewing(old.version)}{" "}
+              <button type="button" className="quiet" onClick={() => setViewing(null)}>
+                {t.backToLatest}
+              </button>
+            </p>
+          )}
+          {old && <PlanView plan={old.content} t={t} language={language} photos={photos} />}
+
+          {plan && shown && !old && (
             <div className={working ? "stale" : undefined}>
-              <PlanView plan={shown} t={t} language={language} />
+              <PlanView plan={shown} t={t} language={language} photos={photos} />
             </div>
           )}
 
-          {plan?.status === "waiting_approval" && shown && (
+          {plan?.status === "waiting_approval" && shown?.itinerary?.data && !old && (
+            <>
+              <p className="actions">
+                <button type="button" className="quiet" onClick={() => setEditing(!editing)}>
+                  {editing ? t.editClose : t.editOpen}
+                </button>
+              </p>
+              {editing && (
+                <Editor
+                  key={shown.version}
+                  plan={shown}
+                  t={t}
+                  language={language}
+                  busy={busy}
+                  onDecide={(decision) => void attempt(() => decidePlan(plan.run_id, decision))}
+                />
+              )}
+            </>
+          )}
+
+          {plan?.status === "waiting_approval" && shown && !old && (
             <Decide
               key={shown.version}
               plan={shown}
@@ -296,6 +378,14 @@ export function App() {
                   <li key={one.version}>
                     {t.version} {one.version}: {t.versionStatus[one.status]}
                     {one.change && ` · ${translate(one.change, language)}`}
+                    {one.version !== plan?.plan?.version && (
+                      <>
+                        {" "}
+                        <button type="button" className="quiet" onClick={() => setViewing(one.version)}>
+                          {t.viewVersion}
+                        </button>
+                      </>
+                    )}
                   </li>
                 ))}
               </ul>

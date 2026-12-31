@@ -407,3 +407,122 @@ test("deletes a plan only after a second press", async () => {
   expect(deletions()).toHaveLength(1);
   expect(screen.queryByText("tiến trình liên tục dừng trước khi xong")).toBeNull();
 });
+
+test("lists your plans and opens one", async () => {
+  window.history.replaceState(null, "", "#plans");
+  const listed = {
+    run_id: "abc",
+    status: "done",
+    created_at: "2026-12-01T00:00:00Z",
+    origin: "TP.HCM",
+    destination: "Đà Lạt",
+    start_date: "2027-01-15",
+    duration_days: 2,
+    version: 1,
+    version_status: "approved",
+  };
+  serve({
+    "GET ": [[200, [listed]]],
+    "GET /abc": [[200, planOf("done", snapshot)]],
+    "GET /abc/versions": [[200, []]],
+  });
+  await open();
+
+  fireEvent.click(await screen.findByRole("button", { name: "TP.HCM → Đà Lạt" }));
+
+  expect(window.location.hash).toBe("#plan=abc");
+  expect(await screen.findByRole("heading", { name: "Lịch trình" })).toBeTruthy();
+});
+
+test("shows an older version without offering a decision on it", async () => {
+  window.history.replaceState(null, "", "#plan=abc");
+  const earlier = { ...snapshot, warnings: ["an earlier warning"] };
+  serve({
+    "GET /abc": [[200, planOf("waiting_approval", { ...snapshot, version: 2 })]],
+    "GET /abc/versions": [
+      [
+        200,
+        [
+          { version: 1, status: "draft", change: null, content: earlier },
+          { version: 2, status: "draft", change: null, content: snapshot },
+        ],
+      ],
+    ],
+  });
+  await open();
+
+  fireEvent.click(await screen.findByRole("button", { name: "Xem" }));
+
+  expect(screen.getByText("an earlier warning")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Yêu cầu thay đổi" })).toBeNull();
+  press("Về bản mới nhất");
+  expect(screen.queryByText("an earlier warning")).toBeNull();
+});
+
+test("does not keep loading when the list cannot be read", async () => {
+  window.history.replaceState(null, "", "#plans");
+  serve({ "GET ": [[405, { detail: "Method Not Allowed" }], [200, []]] });
+  await open();
+
+  expect((await screen.findByRole("alert")).textContent).toContain("Method Not Allowed");
+  expect(screen.queryByText("Đang tải…")).toBeNull();
+  press("Thử lại");
+  expect(await screen.findByText("Bạn chưa có kế hoạch nào.")).toBeTruthy();
+});
+
+test("arranges the schedule by hand and saves it as one edit", async () => {
+  window.history.replaceState(null, "", "#plan=abc");
+  const fetch = serve({
+    "GET /abc": [[200, planOf("waiting_approval", snapshot)]],
+    "GET /abc/versions": [[200, []]],
+    "POST /abc/decision": [[409, { detail: "at most 30 edits; approve or reject the plan" }]],
+  });
+  await open();
+
+  fireEvent.click(await screen.findByRole("button", { name: "Sửa lịch" }));
+  const save = () => screen.getByRole("button", { name: "Lưu lịch" }) as HTMLButtonElement;
+  expect(save().disabled).toBe(true); // nothing has changed yet
+  type("Số phút: Lake A", "45");
+  type("Hoặc gõ tên nơi khác, ngày 1", "Quán B");
+  fireEvent.click(screen.getAllByRole("button", { name: "Thêm" })[0]!);
+  press("Chuyển lên: Quán B");
+  press("Lưu lịch");
+
+  await screen.findByRole("alert");
+  expect(sent(fetch, "/api/v1/plans/abc/decision")).toEqual({
+    action: "edit",
+    remove: [],
+    days: [
+      [
+        { name: "Quán B", minutes: 60 },
+        { name: "Lake A", minutes: 45 },
+      ],
+    ],
+  });
+});
+
+test("credits a place's photo, and labels the drawing shown without one", async () => {
+  const photo = {
+    name: "Lake A",
+    url: "https://upload.wikimedia.org/a.jpg",
+    page_url: "https://commons.wikimedia.org/wiki/File:a.jpg",
+    author: "Someone",
+    license: "CC BY 4.0",
+    retrieved_at: "2026-12-01T00:00:00Z",
+  };
+  window.history.replaceState(null, "", "#plan=abc");
+  serve({
+    "GET /abc": [[200, planOf("waiting_approval", snapshot)]],
+    "GET /abc/versions": [[200, []]],
+    "GET /abc/photos": [[200, [photo]]],
+  });
+  await open();
+
+  const credit = await screen.findByRole("link", { name: "Ảnh: Someone · CC BY 4.0" });
+  expect(credit.getAttribute("href")).toBe(photo.page_url);
+  expect(screen.getByRole("img", { name: "Lake A" }).getAttribute("src")).toBe(photo.url);
+
+  // A picture that does not load gives way to the drawing.
+  fireEvent.error(screen.getByRole("img", { name: "Lake A" }));
+  expect(screen.getByText("Hình minh hoạ")).toBeTruthy();
+});

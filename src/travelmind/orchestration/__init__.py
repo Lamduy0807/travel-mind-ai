@@ -1,7 +1,7 @@
 """The orchestrator owns workflow state and decides what runs next. Agents do not."""
 
 from travelmind.orchestration.graph import AGENTS
-from travelmind.orchestration.replan import Action, Decision
+from travelmind.orchestration.replan import Action, Decision, PlannedVisit
 from travelmind.orchestration.workflow import (
     TripWorkflow,
     WorkflowError,
@@ -13,6 +13,7 @@ __all__ = [
     "AGENTS",
     "Action",
     "Decision",
+    "PlannedVisit",
     "TripWorkflow",
     "WorkflowError",
     "WorkflowOutcome",

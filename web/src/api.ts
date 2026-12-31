@@ -69,8 +69,17 @@ export interface Activity {
   flags: string[];
 }
 
+export interface Photo {
+  name: string;
+  url: string;
+  page_url: string;
+  author: string | null;
+  license: string;
+  retrieved_at: string;
+}
+
 export interface ScheduleItem {
-  kind: "activity" | "meal";
+  kind: "activity" | "meal" | "free";
   name: string;
   start: string;
   end: string;
@@ -110,6 +119,12 @@ export interface Budget {
   warnings: string[];
 }
 
+export interface MotorbikeInput {
+  rented: boolean | null;
+  fuel_price_per_litre: Money | null;
+  rental_price_per_day: Money | null;
+}
+
 export interface Requirements {
   origin: string;
   destination: string;
@@ -118,12 +133,16 @@ export interface Requirements {
   guest_count: number;
   budget_per_person: { minimum: string | null; maximum: string; currency: string } | null;
   transport_preference: string | null;
+  motorbike?: MotorbikeInput | null;
+  departure_time?: string | null;
+  return_time?: string | null;
   accommodation: { type: string | null; minimum_bedrooms: number | null } | null;
 }
 
 export interface Snapshot {
   question: string | null;
   changes?: number;
+  edits?: number;
   version?: number;
   version_status?: "draft" | "approved" | "rejected";
   requirements?: Requirements;
@@ -157,6 +176,19 @@ export interface Version {
   version: number;
   status: "draft" | "approved" | "rejected";
   change: string | null;
+  content: Snapshot;
+}
+
+export interface PlanSummary {
+  run_id: string;
+  status: PlanStatus;
+  created_at: string;
+  origin: string | null;
+  destination: string | null;
+  start_date: string | null;
+  duration_days: number | null;
+  version: number | null;
+  version_status: "draft" | "approved" | "rejected" | null;
 }
 
 export interface Step {
@@ -164,9 +196,19 @@ export interface Step {
   status: "started" | "finished" | "waiting" | "failed";
 }
 
+export interface PlannedVisit {
+  name: string;
+  minutes: number;
+}
+
 export type Decision =
   | { action: "approve" | "reject" }
-  | { action: "change"; text?: string; remove: string[] };
+  | { action: "edit"; remove: string[]; days: PlannedVisit[][] }
+  | { action: "change"; text?: string; remove: string[];
+      motorbike?: MotorbikeInput;
+      departure_time?: string;
+      return_time?: string;
+    };
 
 export class ApiError extends Error {
   constructor(
@@ -221,6 +263,7 @@ export const startPlan = (
   input: { text: string } | { requirements: unknown },
   language: string,
 ) => call<Plan>("", { ...input, language });
+export const listPlans = () => call<PlanSummary[]>("");
 export const getPlan = (runId: string) => call<Plan>(id(runId));
 export const answerPlan = (runId: string, answer: string) =>
   call<Plan>(`${id(runId)}/answer`, { answer });
@@ -248,4 +291,14 @@ export function watchPlan(runId: string, onStep: (step: Step) => void, onEnd: ()
     if (stream.readyState === EventSource.CLOSED) onEnd();
   });
   return () => stream.close();
+}
+
+/** Pictures of the plan's places. A plan reads fine without them, so a failure gives none. */
+export async function getPhotos(runId: string): Promise<Photo[]> {
+  try {
+    const found = await (await request(`/plans/${encodeURIComponent(runId)}/photos`)).json();
+    return Array.isArray(found) ? found : [];
+  } catch {
+    return [];
+  }
 }

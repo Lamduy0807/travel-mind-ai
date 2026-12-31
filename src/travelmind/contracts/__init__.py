@@ -7,6 +7,7 @@ from travelmind.contracts.trip import (
     AccommodationPreference,
     AccommodationType,
     BudgetPerPerson,
+    Motorbike,
     TripRequirements,
 )
 
@@ -19,6 +20,7 @@ __all__ = [
     "Fact",
     "FactStatus",
     "Money",
+    "Motorbike",
     "Source",
     "SourceType",
     "TripRequirements",

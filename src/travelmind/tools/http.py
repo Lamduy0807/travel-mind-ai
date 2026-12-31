@@ -24,6 +24,7 @@ ALLOWED_HOSTS = frozenset(
         "router.project-osrm.org",
         "api.open-meteo.com",
         "archive-api.open-meteo.com",
+        "commons.wikimedia.org",
     }
 )
 MAX_REPLY_BYTES = 5 * 1024 * 1024
@@ -64,6 +65,9 @@ class JsonClient:
         if cached is not None:
             return cached
         data = await self._fetch(url, params)
+        # Some services report an error in a successful reply. Caching it would keep it for days.
+        if isinstance(data, dict) and "error" in data:
+            raise ProviderError(f"{httpx2.URL(url).host} answered with an error")
         now = self.clock()
         if path is not None:
             path.parent.mkdir(parents=True, exist_ok=True)

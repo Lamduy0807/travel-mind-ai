@@ -157,8 +157,13 @@ def run(answer: Any, *activities: Activity, maps: Maps | None = None) -> AgentRe
 
 
 def times(result: AgentResult[ItineraryData], day: int) -> list[tuple[str, str, str]]:
+    """Visits and meals; the free time between them has its own tests."""
     assert result.data is not None
-    return [(i.name, f"{i.start:%H:%M}", f"{i.end:%H:%M}") for i in result.data.days[day - 1].items]
+    return [
+        (i.name, f"{i.start:%H:%M}", f"{i.end:%H:%M}")
+        for i in result.data.days[day - 1].items
+        if i.kind is not ItemKind.FREE
+    ]
 
 
 def test_code_sets_times_with_travel_and_meals() -> None:
@@ -186,8 +191,8 @@ def test_the_first_and_last_day_are_shorter() -> None:
     )
 
     assert times(result, 1)[1] == ("one", "13:00", "14:00")  # arrive 12:00, lunch first
-    assert result.data is not None
-    assert [(u.name, u.reason) for u in result.data.unscheduled] == [("three", "the day is full")]
+    # "three" does not fit the last day as long as asked, so it gets a shorter visit on another.
+    assert times(result, 2)[0] == ("three", "08:00", "09:00")
 
 
 def test_opening_hours_are_kept() -> None:
@@ -197,9 +202,9 @@ def test_opening_hours_are_kept() -> None:
         activity("morning", opens=6, closes=10),
     )
 
-    assert times(result, 2)[0] == ("late", "10:00", "11:00")
+    # Asked for after "late", "morning" would be closed, so code puts it before.
+    assert times(result, 2)[:2] == [("morning", "08:00", "09:00"), ("late", "10:00", "11:00")]
     assert result.data is not None
-    assert result.data.unscheduled[0].reason == "it would be closed"
     assert result.data.violations == ()
 
 
@@ -232,9 +237,11 @@ def test_activities_left_out_are_listed_with_a_reason() -> None:
 
     assert result.data is not None
     assert [(u.name, u.reason) for u in result.data.unscheduled] == [
-        ("two", "not chosen"),
         ("x", "its location is not known"),
     ]
+    assert "two" in [
+        name for name, _, _ in times(result, 2)
+    ]  # left out by the model, added by code
 
 
 def test_an_unknown_route_leaves_a_gap_and_says_so() -> None:
@@ -267,3 +274,36 @@ def test_nothing_to_plan_makes_no_model_call() -> None:
 
     assert result.status is AgentStatus.FAILED
     assert llm.requests == []
+
+
+def gaps(result: AgentResult[ItineraryData], day: int) -> list[tuple[str, str]]:
+    assert result.data is not None
+    return [
+        (f"{i.start:%H:%M}", f"{i.end:%H:%M}")
+        for i in result.data.days[day - 1].items
+        if i.kind is ItemKind.FREE
+    ]
+
+
+def test_a_long_gap_nothing_fits_is_called_free_time() -> None:
+    result = run(plan([], [("a1", 60)]), activity("one"))
+
+    assert gaps(result, 2) == [("09:00", "11:30"), ("12:30", "17:30"), ("18:30", "21:00")]
+    assert result.data is not None
+    assert result.data.violations == ()
+
+
+def test_a_place_far_from_the_days_others_is_not_added() -> None:
+    far = place("far").model_copy(update={"latitude": place("far").latitude + 1})
+    result = run(plan([("a1", 60)]), activity("one"), activity("two", location=far))
+
+    assert result.data is not None
+    assert "two" not in [name for name, _, _ in times(result, 1)]
+
+
+def test_a_place_with_unknown_hours_is_not_added_late_in_the_day() -> None:
+    late = TRIP.model_copy(update={"departure_time": time(18), "transport_preference": "tàu"})
+    agent = ItineraryAgent(FakeLLMClient([plan([("a1", 60)])]), Maps())
+    result = asyncio.run(agent.run(late, (activity("one"), activity("two"))))
+
+    assert "two" not in [name for name, _, _ in times(result, 1)]

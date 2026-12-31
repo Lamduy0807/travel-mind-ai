@@ -32,3 +32,5 @@ evals/spend-*.json
 
 # Database backups made by deploy/compose.yaml
 deploy/backups/
+
+.archify/

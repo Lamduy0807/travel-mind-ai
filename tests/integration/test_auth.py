@@ -178,3 +178,19 @@ def test_another_website_cannot_act_for_a_signed_in_user(site: tuple[Site, TestC
         reply = http.post("/api/v1/auth/logout", headers={"Sec-Fetch-Site": source})
         assert reply.status_code == 403
     assert http.get("/api/v1/auth/me").status_code == 200
+
+
+def test_the_list_shows_only_your_own_plans(site: tuple[Site, TestClient]) -> None:
+    here, http = site
+    here.account("binh@example.com")
+    an = here.browser(http, "an@example.com")
+    binh = here.browser(http, "binh@example.com")
+    first = an.post("/api/v1/plans", json={"requirements": TRIP}).json()["run_id"]
+    second = an.post("/api/v1/plans", json={"text": "a private wish"}).json()["run_id"]
+
+    listed = an.get("/api/v1/plans").json()
+
+    assert [one["run_id"] for one in listed] == [second, first]  # newest first
+    assert listed[0]["destination"] is None  # nothing has read the request yet
+    assert "private wish" not in an.get("/api/v1/plans").text
+    assert binh.get("/api/v1/plans").json() == []

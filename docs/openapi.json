@@ -45,7 +45,8 @@
         "enum": [
           "approve",
           "reject",
-          "change"
+          "change",
+          "edit"
         ],
         "title": "Action",
         "type": "string"
@@ -369,6 +370,46 @@
           "action": {
             "$ref": "#/components/schemas/Action"
           },
+          "days": {
+            "anyOf": [
+              {
+                "items": {
+                  "items": {
+                    "$ref": "#/components/schemas/PlannedVisit"
+                  },
+                  "type": "array"
+                },
+                "maxItems": 30,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Days"
+          },
+          "departure_time": {
+            "anyOf": [
+              {
+                "format": "time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Departure Time"
+          },
+          "motorbike": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Motorbike-Input"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "remove": {
             "default": [],
             "items": {
@@ -378,6 +419,18 @@
             },
             "title": "Remove",
             "type": "array"
+          },
+          "return_time": {
+            "anyOf": [
+              {
+                "format": "time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Return Time"
           },
           "text": {
             "anyOf": [
@@ -460,6 +513,179 @@
         "title": "Me",
         "type": "object"
       },
+      "Money-Input": {
+        "additionalProperties": false,
+        "properties": {
+          "amount": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Amount"
+          },
+          "currency": {
+            "pattern": "^[A-Z]{3}$",
+            "title": "Currency",
+            "type": "string"
+          }
+        },
+        "required": [
+          "amount",
+          "currency"
+        ],
+        "title": "Money",
+        "type": "object"
+      },
+      "Money-Output": {
+        "additionalProperties": false,
+        "properties": {
+          "amount": {
+            "title": "Amount",
+            "type": "string"
+          },
+          "currency": {
+            "pattern": "^[A-Z]{3}$",
+            "title": "Currency",
+            "type": "string"
+          }
+        },
+        "required": [
+          "amount",
+          "currency"
+        ],
+        "title": "Money",
+        "type": "object"
+      },
+      "Motorbike-Input": {
+        "additionalProperties": false,
+        "description": "What the organizer knows about riding there. Prices are theirs; none is looked up.",
+        "properties": {
+          "fuel_price_per_litre": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Money-Input"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rental_price_per_day": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Money-Input"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rented": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rented"
+          }
+        },
+        "title": "Motorbike",
+        "type": "object"
+      },
+      "Motorbike-Output": {
+        "additionalProperties": false,
+        "description": "What the organizer knows about riding there. Prices are theirs; none is looked up.",
+        "properties": {
+          "fuel_price_per_litre": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Money-Output"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rental_price_per_day": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Money-Output"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rented": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rented"
+          }
+        },
+        "title": "Motorbike",
+        "type": "object"
+      },
+      "PhotoOut": {
+        "description": "A picture of one place, with what its licence asks to be shown.",
+        "properties": {
+          "author": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Author"
+          },
+          "license": {
+            "title": "License",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "page_url": {
+            "title": "Page Url",
+            "type": "string"
+          },
+          "retrieved_at": {
+            "format": "date-time",
+            "title": "Retrieved At",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "url",
+          "page_url",
+          "author",
+          "license",
+          "retrieved_at"
+        ],
+        "title": "PhotoOut",
+        "type": "object"
+      },
       "PlanOut": {
         "properties": {
           "cost_usd": {
@@ -509,6 +735,120 @@
           "status"
         ],
         "title": "PlanOut",
+        "type": "object"
+      },
+      "PlanSummary": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "destination": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Destination"
+          },
+          "duration_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Days"
+          },
+          "origin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Origin"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "start_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Date"
+          },
+          "status": {
+            "$ref": "#/components/schemas/JobStatus"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          },
+          "version_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version Status"
+          }
+        },
+        "required": [
+          "run_id",
+          "status",
+          "created_at"
+        ],
+        "title": "PlanSummary",
+        "type": "object"
+      },
+      "PlannedVisit": {
+        "additionalProperties": false,
+        "description": "An activity found earlier, or the name of another place to look up.",
+        "properties": {
+          "minutes": {
+            "maximum": 480.0,
+            "minimum": 15.0,
+            "title": "Minutes",
+            "type": "integer"
+          },
+          "name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "minutes"
+        ],
+        "title": "PlannedVisit",
         "type": "object"
       },
       "Previous": {
@@ -929,6 +1269,18 @@
               }
             ]
           },
+          "departure_time": {
+            "anyOf": [
+              {
+                "format": "time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Departure Time"
+          },
           "destination": {
             "maxLength": 200,
             "minLength": 1,
@@ -947,11 +1299,33 @@
             "title": "Guest Count",
             "type": "integer"
           },
+          "motorbike": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Motorbike-Input"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "origin": {
             "maxLength": 200,
             "minLength": 1,
             "title": "Origin",
             "type": "string"
+          },
+          "return_time": {
+            "anyOf": [
+              {
+                "format": "time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Return Time"
           },
           "start_date": {
             "format": "date",
@@ -1005,6 +1379,18 @@
               }
             ]
           },
+          "departure_time": {
+            "anyOf": [
+              {
+                "format": "time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Departure Time"
+          },
           "destination": {
             "maxLength": 200,
             "minLength": 1,
@@ -1023,11 +1409,33 @@
             "title": "Guest Count",
             "type": "integer"
           },
+          "motorbike": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Motorbike-Output"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "origin": {
             "maxLength": 200,
             "minLength": 1,
             "title": "Origin",
             "type": "string"
+          },
+          "return_time": {
+            "anyOf": [
+              {
+                "format": "time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Return Time"
           },
           "start_date": {
             "format": "date",
@@ -1250,6 +1658,27 @@
       }
     },
     "/api/v1/plans": {
+      "get": {
+        "description": "Your own plans, newest first.",
+        "operationId": "list_plans_api_v1_plans_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PlanSummary"
+                  },
+                  "title": "Response List Plans Api V1 Plans Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Plans"
+      },
       "post": {
         "description": "Returns at once. A live plan takes a minute or two and costs about US$0.11.",
         "operationId": "start_plan_api_v1_plans_post",
@@ -1409,7 +1838,7 @@
     },
     "/api/v1/plans/{run_id}/decision": {
       "post": {
-        "description": "Approve, reject or change the version on offer.",
+        "description": "Approve, reject, change or edit the version on offer.",
         "operationId": "decide_api_v1_plans__run_id__decision_post",
         "parameters": [
           {
@@ -1504,6 +1933,50 @@
           }
         },
         "summary": "Events"
+      }
+    },
+    "/api/v1/plans/{run_id}/photos": {
+      "get": {
+        "description": "Pictures for the plan's places. Only their names and the destination are sent out.\n\nA place with no picture that clearly shows it is left out.",
+        "operationId": "photos_api_v1_plans__run_id__photos_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PhotoOut"
+                  },
+                  "title": "Response Photos Api V1 Plans  Run Id  Photos Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Photos"
       }
     },
     "/api/v1/plans/{run_id}/retry": {

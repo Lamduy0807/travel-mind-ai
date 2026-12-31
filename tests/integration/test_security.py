@@ -54,7 +54,7 @@ def signed_in(empty_database: URL) -> Iterator[tuple[Site, Harness]]:
     with TestClient(site.app, base_url="http://localhost") as http:
         assert login(http, "an@example.com").status_code == 200
         site.user_id = user_id
-        yield site, Harness(http, empty_database, Queue())
+        yield site, Harness(http, empty_database, Queue(), site.app)
 
 
 def spend(site: Site, amount: str, *, ago: timedelta = timedelta()) -> None:

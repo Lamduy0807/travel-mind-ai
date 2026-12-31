@@ -14,7 +14,9 @@ from travelmind.agents.transport import TransportOption
 from travelmind.budget import Basis, BudgetReport, Category, CostItem, Verdict
 from travelmind.contracts import AccommodationType, FactStatus, Money, TripRequirements
 from travelmind.contracts.base import Contract
+from travelmind.motorbike import by_motorbike, motorbike_costs
 from travelmind.schedule import Day, ItemKind, Violation
+from travelmind.tools.maps import Route
 
 MAX_REVISIONS = 2
 _ROUND_TO = 10_000  # price ceilings sent to a search are rounded down to this
@@ -87,11 +89,14 @@ def plan_costs(
     stays: Sequence[Stay],
     activities: Sequence[Activity],
     days: Sequence[Day],
+    road: Route | None = None,
 ) -> list[CostItem]:
     items: list[CostItem] = []
 
     fares = [(o.price_high.amount, n, o) for n, o in enumerate(options) if o.price_high]
-    if fares:
+    if by_motorbike(trip):
+        items += motorbike_costs(trip, road)
+    elif fares:
         best = min(fares)[2]
         name = best.operator or best.mode.value
         items.append(

@@ -1,6 +1,8 @@
 import { type FormEvent, useState } from "react";
 import type { Decision, Snapshot } from "./api";
 import type { Words } from "./i18n";
+import { isMotorbike, motorbikeInput, MotorbikePrices, NO_MOTORBIKE } from "./Motorbike";
+import { NO_TIMES, Times, timesInput } from "./Times";
 
 const MAX_CHANGES = 5; // as in orchestration/replan.py; the API enforces it
 
@@ -18,6 +20,11 @@ export function Decide({
   const [text, setText] = useState("");
   const [remove, setRemove] = useState<string[]>([]);
   const [rejecting, setRejecting] = useState(false);
+  const [bike, setBike] = useState(NO_MOTORBIKE);
+  const [times, setTimes] = useState(NO_TIMES);
+  const entered = timesInput(times);
+  const rides = isMotorbike(plan.requirements?.transport_preference ?? "");
+  const prices = rides ? motorbikeInput(bike) : null;
   const left = MAX_CHANGES - (plan.changes ?? 0);
   const planned = [
     ...new Set(
@@ -26,12 +33,30 @@ export function Decide({
       ),
     ),
   ];
-  const wants = text.trim() !== "" || remove.length > 0;
+  const wants = text.trim() !== "" || remove.length > 0 || prices !== null || Object.keys(entered).length > 0;
 
   function change(event: FormEvent) {
     event.preventDefault();
     if (!wants) return;
-    onDecide({ action: "change", ...(text.trim() ? { text: text.trim() } : {}), remove });
+    // What was entered before stays unless a new value replaces it.
+    const known = plan.requirements?.motorbike;
+    onDecide({
+      action: "change",
+      ...(text.trim() ? { text: text.trim() } : {}),
+      remove,
+      ...entered,
+      ...(prices
+        ? {
+            motorbike: {
+              rented: prices.rented ?? known?.rented ?? null,
+              fuel_price_per_litre:
+                prices.fuel_price_per_litre ?? known?.fuel_price_per_litre ?? null,
+              rental_price_per_day:
+                prices.rental_price_per_day ?? known?.rental_price_per_day ?? null,
+            },
+          }
+        : {}),
+    });
   }
 
   return (
@@ -66,6 +91,13 @@ export function Decide({
               onChange={(event) => setText(event.target.value)}
             />
           </div>
+          <Times
+            t={t}
+            wish={plan.requirements?.transport_preference ?? ""}
+            value={times}
+            onChange={setTimes}
+          />
+          {rides && <MotorbikePrices t={t} value={bike} onChange={setBike} />}
           {planned.length > 0 && (
             <fieldset>
               <legend>{t.removeTitle}</legend>

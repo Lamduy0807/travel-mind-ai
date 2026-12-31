@@ -29,6 +29,7 @@ from travelmind.contracts import (
 )
 from travelmind.contracts.base import Contract, LongText, ShortText
 from travelmind.llm import LLMClient, LLMError
+from travelmind.motorbike import by_motorbike
 from travelmind.tools import SearchProvider
 from travelmind.tools.http import ProviderError
 from travelmind.tools.maps import MapProvider, Route
@@ -215,6 +216,9 @@ class TransportAgent:
         warnings: list[str] = []
         sources: dict[str, Source] = {}
 
+        if by_motorbike(requirements):
+            return await self._ride(requirements, started)
+
         options: list[TransportOption] = []
         if user_fares:
             sources["user"] = Source(
@@ -274,6 +278,27 @@ class TransportAgent:
             ),
             facts=tuple(_fact(option) for option in options),
             sources=tuple(sources.values()),
+            warnings=tuple(dict.fromkeys(warnings)),
+            execution_time_ms=round((time.perf_counter() - started) * 1000),
+        )
+
+    async def _ride(self, trip: TripRequirements, started: float) -> AgentResult[TransportData]:
+        """On motorbikes there is no ticket to look for: only the road there."""
+        warnings: list[str] = []
+        road = await self._road(trip, warnings)
+        found = road is not None
+        warnings.append("motorbikes may not use expressways; travel times are estimated for a car")
+        return AgentResult[TransportData](
+            agent_name=self.name,
+            status=AgentStatus.SUCCESS if found else AgentStatus.PARTIAL,
+            data=TransportData(
+                origin=trip.origin,
+                destination=trip.destination,
+                options=(),
+                road=road,
+                rejected_options=0,
+            ),
+            sources=(road.source,) if road else (),
             warnings=tuple(dict.fromkeys(warnings)),
             execution_time_ms=round((time.perf_counter() - started) * 1000),
         )

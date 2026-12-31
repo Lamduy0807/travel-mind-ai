@@ -11,6 +11,7 @@ from contextlib import asynccontextmanager, nullcontext
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
+from pathlib import Path
 from typing import Annotated
 
 import anthropic
@@ -47,6 +48,8 @@ from travelmind.jobs.queue import TaskiqQueue, create_broker
 from travelmind.limits import EXTRACTION_ESTIMATE, RESEARCH_ESTIMATE, RequestLimiter
 from travelmind.llm import CallRecord, ClaudeClient, LLMClient, LLMError, UsageLog
 from travelmind.tools import ClaudeWebSearch, SearchProvider
+from travelmind.tools.http import JsonClient
+from travelmind.tools.photos import CommonsPhotos
 
 # Far more than a person at the web page needs; it only stops a runaway script.
 REQUESTS_PER_MINUTE = 300
@@ -62,6 +65,10 @@ class Services:
     usage: UsageLog
 
 
+# The same folder the worker caches map replies in.
+CACHE = Path(__file__).resolve().parents[3] / ".cache" / "http"
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings: Settings = app.state.settings or Settings()
@@ -74,6 +81,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.records = Records(engine)
     app.state.guard = SpendGuard(app.state.records, app.state.jobs, settings.daily_spend_limit_usd)
     app.state.itineraries = ItineraryStore(settings.database_url())
+    app.state.photos = CommonsPhotos(JsonClient(cache_dir=CACHE))
     broker = create_broker(settings.redis_url)  # connects only when a job is sent
     app.state.queue = TaskiqQueue(broker)
     yield
