@@ -3,6 +3,7 @@
 uv run uvicorn travelmind.api.app:app
 """
 
+import os
 import time
 import uuid
 from collections.abc import AsyncIterator, Sequence
@@ -149,10 +150,19 @@ async def _own_trip(session: AsyncSession, trip_id: uuid.UUID, user_id: uuid.UUI
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
-    app = FastAPI(title="TravelMind AI", lifespan=lifespan)
+    # Set on a server to the name people type. Read from the environment alone, because the app must
+    # be importable without the other settings.
+    public_host = os.environ.get("PUBLIC_HOST")
+    app = FastAPI(
+        title="TravelMind AI",
+        lifespan=lifespan,
+        # A server that others can reach does not describe itself to them.
+        openapi_url=None if public_host else "/openapi.json",
+    )
     app.state.settings = settings
     # Stops other websites from reaching this server by pointing their own name at it.
-    app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])
+    hosts = ["localhost", "127.0.0.1", *([public_host] if public_host else [])]
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=hosts)
     app.state.throttle = auth.LoginThrottle()
     app.state.limiter = RequestLimiter(REQUESTS_PER_MINUTE, 60)
 

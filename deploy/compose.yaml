@@ -1,0 +1,122 @@
+# Production setup on one computer (T5.5). Only the web server is published, and by default only to
+# this computer: Tailscale Funnel brings visitors to it (see docs/deploy.md).
+#
+#   cp deploy/env.example deploy/.env      # then fill it in
+#   docker compose -f deploy/compose.yaml up -d --build --wait
+name: travelmind-prod
+
+x-app: &app
+  build:
+    context: ..
+    dockerfile: Dockerfile
+  image: travelmind-app
+  restart: unless-stopped
+  environment: &app-environment
+    POSTGRES_HOST: db
+    POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set it in deploy/.env}
+    REDIS_URL: redis://:${REDIS_PASSWORD:?set it in deploy/.env}@redis:6379/0
+    PUBLIC_HOST: ${PUBLIC_HOST:?set it in deploy/.env}
+    ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    DAILY_SPEND_LIMIT_USD: ${DAILY_SPEND_LIMIT_USD:-0.40}
+
+services:
+  web:
+    build:
+      context: ..
+      dockerfile: deploy/web.Dockerfile
+    restart: unless-stopped
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-:80}
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${HTTP_PORT:-8080}:80"
+      - "${BIND_ADDRESS:-127.0.0.1}:${HTTPS_PORT:-8443}:443"
+    volumes:
+      - caddy-data:/data # certificates; losing them means asking for new ones
+    depends_on:
+      api:
+        condition: service_healthy
+
+  api:
+    <<: *app
+    # The web server is the only thing that can reach this port, so its forwarded headers are trusted:
+    # they tell the app the visitor's address and that the connection is HTTPS.
+    command: ["uvicorn", "travelmind.api.app:app", "--host", "0.0.0.0", "--port", "8000",
+              "--proxy-headers", "--forwarded-allow-ips", "*"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8000), 2)"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  worker:
+    <<: *app
+    # Made-up answers unless WORKER_ARGS is set to nothing in deploy/.env.
+    command: python scripts/worker.py ${WORKER_ARGS---fake}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+  migrate:
+    <<: *app
+    command: ["alembic", "upgrade", "head"]
+    restart: "no"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  db:
+    image: pgvector/pgvector:1.0.0-pg18
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: travelmind
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: travelmind
+    volumes:
+      - db-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U travelmind -d travelmind"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:8-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD}", "--save", "", "--appendonly", "no",
+              "--maxmemory", "128mb", "--maxmemory-policy", "noeviction"]
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD}
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backup:
+    build:
+      context: .
+      dockerfile: backup.Dockerfile
+    restart: unless-stopped
+    environment:
+      PGHOST: db
+      PGUSER: travelmind
+      PGDATABASE: travelmind
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      BACKUP_PASSPHRASE: ${BACKUP_PASSPHRASE:?set it in deploy/.env}
+      BACKUP_UPLOAD_URL: ${BACKUP_UPLOAD_URL:-}
+    volumes:
+      - ./backups:/backups
+    depends_on:
+      migrate: # so that the first copy is not of an empty database
+        condition: service_completed_successfully
+
+volumes:
+  db-data:
+  caddy-data:

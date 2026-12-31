@@ -1,4 +1,4 @@
-# Only what the image needs is sent to the build, so that no secret or local data can slip in.
+# Only what the images need is sent to a build, so that no secret or local data can slip in.
 *
 !pyproject.toml
 !uv.lock
@@ -7,5 +7,11 @@
 !src
 !scripts
 !migrations
+!web
+!deploy/Caddyfile
+web/node_modules
+web/dist
+**/.env
+**/.env.*
 **/__pycache__
 **/*.pyc

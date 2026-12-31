@@ -14,7 +14,7 @@ a penetration test.
 | Authentication (JWT/OAuth) | Met differently | Email and password, server-side sessions ([ADR-013](adr/013-login.md)) | `test_auth.py` |
 | Role-based authorization | Partial | One role. Each user reaches only their own data. Managing accounts needs access to the machine | `test_one_user_cannot_open_anothers_trip_or_plan`, `test_only_the_owner_can_delete` |
 | Secrets in environment | Met | `.env`, ignored by git. No API key or `.env` found in the git history (searched 2026-12-31) | `.gitignore` |
-| TLS | **Not met** | The app listens on this machine only | T5.5 |
+| TLS | Prepared, not open yet | Tailscale Funnel in front of `deploy/` ([deploy.md](deploy.md)) | T5.5 |
 | Encryption at rest | **Not met** | A local Docker volume; whatever the disk itself does | T5.5 |
 | Rate limiting | Met | 300 requests a minute per address; 5 wrong passwords per email and 20 per address in 15 minutes; 3 plans at once and US$0.40 in 24 hours per user | `test_security.py`, `test_limits.py` |
 | Input sanitization | Met | Typed bodies that refuse unknown fields, length limits, 64 KiB maximum, parameterised queries, no server text shown as HTML | `test_too_many_and_too_large_requests_are_refused`, `App.test.tsx` |
@@ -23,7 +23,7 @@ a penetration test.
 | Tool permission isolation | Met | Each agent is given only its search and map providers, both read-only. Agents have no database access | Agent constructors in `src/travelmind/agents/` |
 | Audit logging | Met | Sign-ins, failures, account and password changes, plan and trip actions, deletions and refusals, by id | `test_the_audit_log_says_who_did_what_without_personal_data` |
 | Data retention | Met | Trips and plans until deleted; run records, sources and saved workflow state 90 days; audit log 1 year ([ADR-014](adr/014-spending-limit-and-retention.md)) | `test_old_data_is_removed_and_recent_data_kept`, `test_deleting_a_plan_removes_everything_saved_for_it` |
-| Backup and restore testing | **Not met** | None yet | T5.5 |
+| Backup and restore testing | Partial | Encrypted backup restored on the computer that will run it | [deploy.md](deploy.md) |
 
 Also checked (the package and secret scans were added with T5.4): requests sent by another website are refused
 (`test_another_website_cannot_act_for_a_signed_in_user`); `npm audit` and `pip-audit` found no known
@@ -32,11 +32,14 @@ git history. CI repeats these checks on every change ([ci.md](ci.md)).
 
 ## Open before anyone else can reach the app
 
-1. HTTPS, with the cookie marked `Secure` and the client's real address passed on by the proxy.
-   Without that address, all users would share one request limit.
-2. Backups, and one restore that has been tried.
-3. A password for Redis and a strong one for the database, neither reachable from outside.
-4. Turning off or protecting the API description pages (`/docs`).
+The production setup in `deploy/` (T5.5) provides a `Secure` cookie behind HTTPS, the visitor's real
+address, passwords for the database and Redis, neither published, and no API description pages.
+Still open:
+
+1. Opening it through Tailscale Funnel and checking it from outside.
+2. Encryption of the database at rest: whatever the computer's disk provides; not checked.
+3. Backups keep deleted data until they are removed after 14 days.
+4. The computer that runs it is also used for other work, so anything wrong on it reaches the app.
 
 ## Known limits
 

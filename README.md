@@ -35,5 +35,7 @@ missing before others can use the app.
 For the web page, keep the API running, then run `npm --prefix web run dev` and open
 <http://127.0.0.1:5173>.
 
+To let testers use it, see [docs/deploy.md](docs/deploy.md).
+
 Docker Desktop must be running. `docker compose down` stops the database and keeps the data;
 adding `-v` deletes the data. The password is fixed when the database is first created.

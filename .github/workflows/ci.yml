@@ -89,3 +89,7 @@ jobs:
         run: |
           docker run --rm travelmind python -c "import travelmind.api.app, travelmind.jobs.worker"
           test "$(docker run --rm travelmind id -u)" != "0"
+      - name: The production setup is complete and its images build
+        run: |
+          printf 'PUBLIC_HOST=localhost\nPOSTGRES_PASSWORD=ci\nREDIS_PASSWORD=ci\nBACKUP_PASSPHRASE=ci\n' > deploy/.env
+          docker compose -f deploy/compose.yaml build
